@@ -255,23 +255,33 @@ namespace jktt
       if(ec) return "create configuration directory: " + ec.message();
       ::chmod(dir.c_str(), 0700);
     }
-    std::string const temp{ path + ".tmp" };
+    std::string temp{ path + ".tmp.XXXXXX" };
     {
-      int const fd{ ::open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600) };
+      int const fd{ ::mkstemp(temp.data()) };
       if(fd < 0) return "create temporary configuration: " + std::string{ std::strerror(errno) };
-      ::fchmod(fd, 0600);
-      auto const written{ ::write(fd, data.data(), data.size()) };
-      bool const ok{ written == static_cast<ssize_t>(data.size()) && ::fsync(fd) == 0 };
-      ::close(fd);
-      if(!ok)
+      size_t offset{};
+      int error{};
+      while(offset < data.size())
+      {
+        auto n = ::write(fd, data.data() + offset, data.size() - offset);
+        if(n < 0 && errno == EINTR) continue;
+        if(n <= 0) { error = n < 0 ? errno : EIO; break; }
+        offset += n;
+      }
+      if(!error && ::fsync(fd) != 0) error = errno;
+      if(::close(fd) != 0 && !error) error = errno;
+      if(error)
       {
         ::unlink(temp.c_str());
-        return "write temporary configuration: " + std::string{ std::strerror(errno) };
+        return "write temporary configuration: " + std::string{ std::strerror(error) };
       }
     }
     if(::rename(temp.c_str(), path.c_str()) != 0)
-      return "replace configuration: " + std::string{ std::strerror(errno) };
-    ::chmod(path.c_str(), 0600);
+    {
+      auto message = "replace configuration: " + std::string{ std::strerror(errno) };
+      ::unlink(temp.c_str());
+      return message;
+    }
     return "";
   }
 

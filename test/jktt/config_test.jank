@@ -21,6 +21,16 @@
     (is (= 448 (cpp/jktt.file_mode (cpp/cast cpp/std.string (str dir "/gtt"))))
         "directory mode 0700")))
 
+(deftest saves-do-not-share-a-staging-file
+  (let [path (str (temp-dir) "/shared/config.json")
+        store (config/file-store {:path path})]
+    ((:save store) kimai)
+    (spit (str path ".tmp") "unrelated")
+    (let [writes (mapv (fn [id] (future ((:save store) (assoc kimai :user-id id)))) ["a" "b" "c" "d"])]
+      (doseq [write writes] @write))
+    (is (#{"a" "b" "c" "d"} (:user-id ((:load store)))))
+    (is (= "unrelated" (slurp (str path ".tmp"))))))
+
 (deftest the-gtt-layout
   (is (= {"api_key" "k" "user_id" "u" "workspace_id" "w" "workspace_name" "n"}
          (json/read-str (config/encode {:api-key "k" :user-id "u" :workspace-id "w"
