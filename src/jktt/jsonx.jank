@@ -1,0 +1,60 @@
+(ns jktt.jsonx
+  "Lenient readers of decoded JSON (string keys), shared by the adapters."
+  (:require [clojure.string :as str]
+            [jktt.chrono :as chrono]))
+
+(defn string
+  "The string at `k`, or \"\" for anything else."
+  [m k]
+  (let [v (get m k)] (if (string? v) v "")))
+
+(defn boolean* [m k] (true? (get m k)))
+
+(defn number [m k] (let [v (get m k)] (if (number? v) v 0)))
+
+(defn id
+  "An ID that a provider sends as a number or a string, as a string."
+  [v]
+  (cond (string? v) v
+        (integer? v) (str v)
+        (number? v) (str (long v))
+        :else ""))
+
+(defn relation
+  "{:id :name} of a relation sent as an ID or as an object with id and name."
+  [m k]
+  (let [v (get m k)]
+    (if (map? v)
+      {:id (id (get v "id")) :name (string v "name")}
+      {:id (id v) :name ""})))
+
+(defn timestamp
+  "The instant of the timestamp at `k`; nil when absent or null. A text that
+  is not a timestamp is an error."
+  [m k]
+  (let [v (get m k)]
+    (when (and (string? v) (seq v))
+      (or (chrono/parse-timestamp v)
+          (throw (ex-info (str "invalid timestamp \"" v "\" in " k) {:kind :decode}))))))
+
+(defn strings
+  "The strings in the array at `k`, or a comma-separated string split."
+  [m k]
+  (let [v (get m k)]
+    (cond (sequential? v) (vec (filter string? v))
+          (and (string? v) (seq v)) (vec (remove empty? (map str/trim (str/split v #","))))
+          :else [])))
+
+(defn objects
+  "`v` as a sequence of maps; a decode error otherwise."
+  [provider v]
+  (if (sequential? v)
+    (do (when-not (every? map? v)
+          (throw (ex-info (str "decode " provider " response: expected objects") {:kind :decode})))
+        v)
+    (throw (ex-info (str "decode " provider " response: expected an array") {:kind :decode}))))
+
+(defn object [provider v]
+  (if (map? v)
+    v
+    (throw (ex-info (str "decode " provider " response: expected an object") {:kind :decode}))))

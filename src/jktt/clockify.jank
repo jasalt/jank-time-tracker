@@ -1,0 +1,116 @@
+(ns jktt.clockify
+  "The Clockify REST API v1 backend."
+  (:require [clojure.data.json :as json]
+            [jktt.chrono :as chrono]
+            [jktt.http :as http]
+            [jktt.jsonx :as j]))
+
+(def default-base-url "https://api.clockify.me/api/v1")
+
+(defn- request [{:keys [transport api-key]} method url body]
+  (let [response (transport {:method method :url url :body body
+                             :headers (cond-> {"X-Api-Key" api-key "Accept" "application/json"}
+                                        body (assoc "Content-Type" "application/json"))})]
+    (when-not (http/ok? response)
+      (throw (ex-info (str "Clockify API returned status " (http/detail response))
+                      {:kind :api-status :status (:status response)})))
+    (http/read-json "Clockify" (:body response))))
+
+(defn map-entry
+  "A Clockify time entry as an entry; tagIds become the neutral tags."
+  [v]
+  (let [m (j/object "Clockify" v)
+        interval (let [i (get m "timeInterval")] (if (map? i) i {}))]
+    {:id (j/string m "id")
+     :description (j/string m "description")
+     :project-id (j/string m "projectId")
+     :task-id (j/string m "taskId")
+     :start (j/timestamp interval "start")
+     :end (j/timestamp interval "end")
+     :duration (j/string interval "duration")
+     :workspace-id (j/string m "workspaceId")
+     :user-id (j/string m "userId")
+     :billable (j/boolean* m "billable")
+     :tags (j/strings m "tagIds")}))
+
+(defn timer-body [input start]
+  (json/write-str
+   (cond-> {"start" (chrono/format-utc-seconds start)
+            "description" (or (:description input) "")
+            "billable" (boolean (:billable input))}
+     (seq (:project-id input)) (assoc "projectId" (:project-id input))
+     (seq (:task-id input)) (assoc "taskId" (:task-id input))
+     (seq (:tags input)) (assoc "tagIds" (vec (:tags input))))))
+
+(defn backend
+  "A backend over Clockify for `api-key`, sending through `transport`."
+  [{:keys [api-key transport base-url] :or {base-url default-base-url}}]
+  (let [c {:api-key api-key :transport transport}
+        get* #(request c "GET" % nil)
+        entries #(mapv map-entry (j/objects "Clockify" %))]
+    {:current-user
+     (fn []
+       (let [m (j/object "Clockify" (get* (http/url base-url "/user")))]
+         {:id (j/string m "id") :name (j/string m "name") :email (j/string m "email")}))
+
+     :workspaces
+     (fn []
+       (mapv (fn [m] {:id (j/string m "id") :name (j/string m "name")})
+             (j/objects "Clockify" (get* (http/url base-url "/workspaces")))))
+
+     :projects
+     (fn [workspace-id]
+       (mapv (fn [m]
+               {:id (j/string m "id") :name (j/string m "name")
+                :client-id (j/string m "clientId") :client-name (j/string m "clientName")
+                :workspace-id (j/string m "workspaceId") :color (j/string m "color")
+                ;; Clockify's project DTO says billable/archived
+                :billable (or (j/boolean* m "billable") (j/boolean* m "isBillable"))
+                :archived (or (j/boolean* m "archived") (j/boolean* m "isArchived"))})
+             (j/objects "Clockify" (get* (str (http/url base-url "/workspaces/{}/projects" workspace-id)
+                                              "?archived=false&page-size=1000")))))
+
+     :tasks
+     (fn [workspace-id project-id]
+       (mapv (fn [m] {:id (j/string m "id") :name (j/string m "name")
+                      :project-id (j/string m "projectId") :status (j/string m "status")})
+             (j/objects "Clockify" (get* (str (http/url base-url "/workspaces/{}/projects/{}/tasks"
+                                                        workspace-id project-id)
+                                              "?is-active=true&page-size=100")))))
+
+     :recent-entries
+     (fn [workspace-id user-id limit]
+       (entries (get* (str (http/url base-url "/workspaces/{}/user/{}/time-entries" workspace-id user-id)
+                           "?page-size=" limit))))
+
+     :entry
+     (fn [workspace-id entry-id]
+       (map-entry (get* (http/url base-url "/workspaces/{}/time-entries/{}" workspace-id entry-id))))
+
+     :current-timer
+     (fn [workspace-id user-id]
+       (first (entries (get* (str (http/url base-url "/workspaces/{}/user/{}/time-entries"
+                                            workspace-id user-id)
+                                  "?in-progress=true&page-size=1")))))
+
+     :start-timer
+     (fn [workspace-id input start]
+       (map-entry (request c "POST" (http/url base-url "/workspaces/{}/time-entries" workspace-id)
+                           (timer-body input start))))
+
+     ;; Clockify stops the user's in-progress timer.
+     :stop-timer
+     (fn [workspace-id user-id _current end]
+       (map-entry (request c "PATCH" (http/url base-url "/workspaces/{}/user/{}/time-entries"
+                                               workspace-id user-id)
+                           (json/write-str {"end" (chrono/format-utc-seconds end)}))))
+
+     :update-running-timer
+     (fn [workspace-id entry-id start input]
+       (map-entry (request c "PUT" (http/url base-url "/workspaces/{}/time-entries/{}" workspace-id entry-id)
+                           (timer-body input start))))
+
+     :delete-entry
+     (fn [workspace-id entry-id]
+       (request c "DELETE" (http/url base-url "/workspaces/{}/time-entries/{}" workspace-id entry-id) nil)
+       nil)}))

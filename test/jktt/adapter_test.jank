@@ -1,0 +1,117 @@
+(ns jktt.adapter-test
+  (:require [clojure.data.json :as json]
+            [clojure.test :refer [deftest is testing]]
+            [jktt.chrono :as chrono]
+            [jktt.clockify :as clockify]
+            [jktt.fake-transport :as fake]
+            [jktt.kimai :as kimai]))
+
+(defn- at [text] (chrono/parse-timestamp text))
+(defn- message [f] (try (f) nil (catch cpp/jank.runtime.object_ref e (ex-message e))))
+
+(def api "https://api.clockify.me/api/v1")
+
+(deftest clockify-reads
+  (let [[send! requests]
+        (fake/transport
+         {["GET" (str api "/user")] {"id" "u1" "name" "Ann" "email" "a@x"}
+          ["GET" (str api "/workspaces/w%201/projects?archived=false&page-size=1000")]
+          [{"id" "p1" "name" "P" "clientName" "C" "billable" true}
+           {"id" "p2" "name" "Q" "isBillable" true "isArchived" true}]
+          ["GET" (str api "/workspaces/w%201/user/u1/time-entries?in-progress=true&page-size=1")]
+          [{"id" "e1" "description" "d" "projectId" "p1" "tagIds" ["t1"] "billable" true
+            "timeInterval" {"start" "2026-01-02T03:04:05Z" "end" nil}}]})
+        b (clockify/backend {:api-key "key" :transport send!})]
+    (is (= {:id "u1" :name "Ann" :email "a@x"} ((:current-user b))))
+    (is (= "key" (get-in (first @requests) [:headers "X-Api-Key"])))
+    (is (= [[true false] [true true]]
+           (mapv (juxt :billable :archived) ((:projects b) "w 1"))))
+    (is (= {:id "e1" :description "d" :project-id "p1" :task-id "" :start (at "2026-01-02T03:04:05Z")
+            :end nil :duration "" :workspace-id "" :user-id "" :billable true :tags ["t1"]}
+           ((:current-timer b) "w 1" "u1")))))
+
+(deftest clockify-writes
+  (let [entry {"id" "e2" "timeInterval" {"start" "2026-01-02T03:04:05Z"}}
+        [send! requests] (fake/transport
+                          {["POST" (str api "/workspaces/w/time-entries")] entry
+                           ["PATCH" (str api "/workspaces/w/user/u/time-entries")] entry
+                           ["DELETE" (str api "/workspaces/w/time-entries/e2")] {:status 204 :body ""}})
+        b (clockify/backend {:api-key "k" :transport send!})
+        start (at "2026-01-02T03:04:05.678Z")]
+    ((:start-timer b) "w" {:description "x" :project-id "p" :billable true :tags ["a" "b"]} start)
+    (is (= {"start" "2026-01-02T03:04:05Z" "description" "x" "projectId" "p" "billable" true
+            "tagIds" ["a" "b"]}
+           (json/read-str (:body (last @requests)))))
+    (is (= "application/json" (get-in (last @requests) [:headers "Content-Type"])))
+    ((:start-timer b) "w" {:description "" :tags []} start)
+    (is (= {"start" "2026-01-02T03:04:05Z" "description" "" "billable" false}
+           (json/read-str (:body (last @requests)))) "empty project, task and tags are left out")
+    ((:stop-timer b) "w" "u" {} start)
+    (is (= {"end" "2026-01-02T03:04:05Z"} (json/read-str (:body (last @requests)))))
+    (is (nil? ((:delete-entry b) "w" "e2")))))
+
+(deftest clockify-errors
+  (let [[send! _] (fake/transport {["GET" (str api "/user")] {:status 401 :body "{\"message\":\"bad key\"}"}})
+        b (clockify/backend {:api-key "k" :transport send!})]
+    (is (= "Clockify API returned status 401: {\"message\":\"bad key\"}" (message (:current-user b))))
+    (is (= "Clockify API returned status 404 Not Found" (message (:workspaces b))))))
+
+(def kapi "https://kimai.example/api")
+
+(deftest kimai-urls
+  (is (= "https://kimai.example/api" (kimai/base-url " https://kimai.example/ ")))
+  (is (= "http://k:8001/api" (kimai/base-url "http://k:8001/api")))
+  (is (= "Kimai server URL is required" (message #(kimai/base-url ""))))
+  (is (= "invalid Kimai server URL \"kimai.example\"" (message #(kimai/base-url "kimai.example"))))
+  (is (= "Kimai API token is required"
+         (message #(kimai/backend {:server-url "https://k" :token "" :transport identity})))))
+
+(deftest kimai-reads
+  (let [[send! requests]
+        (fake/transport
+         {["GET" (str kapi "/users/me")] {"id" 3 "username" "ann" "alias" "" "email" "a@x"}
+          ["GET" (str kapi "/projects?order=ASC&orderBy=name&visible=1")]
+          [{"id" 1 "name" "E2E Project" "customer" 1 "billable" true "visible" true}]
+          ["GET" (str kapi "/activities?order=ASC&orderBy=name&project=1&visible=1")]
+          [{"id" 5 "name" "Work" "project" 1 "visible" true}
+           {"id" 6 "name" "Global" "project" nil "visible" true}
+           {"id" 7 "name" "Elsewhere" "project" 2 "visible" true}]
+          ["GET" (str kapi "/timesheets/active")]
+          [{"id" 10 "begin" "2026-01-02T05:00:00+0200" "project" {"id" 1 "name" "P"} "activity" 5
+            "user" 3 "tags" ["a"] "duration" 0 "billable" true}
+           {"id" 11 "begin" "2026-01-02T06:00:00+0200" "project" 1 "activity" 5 "user" 3 "duration" 0}]})
+        b (kimai/backend {:server-url "https://kimai.example" :token "tok" :transport send!})]
+    (is (= {:id "3" :name "ann" :email "a@x"} ((:current-user b))))
+    (is (= "Bearer tok" (get-in (first @requests) [:headers "Authorization"])))
+    (is (= [{:id "default" :name "Kimai @ kimai.example"}] ((:workspaces b))))
+    (is (= [{:id "1" :name "E2E Project" :client-id "1" :client-name "" :workspace-id "default"
+             :color "" :billable true :archived false}]
+           ((:projects b) "default")))
+    (testing "another project's activities are dropped; global ones belong to this one"
+      (is (= [["5" "1"] ["6" "1"]] (mapv (juxt :id :project-id) ((:tasks b) "default" "1")))))
+    (testing "the newest active timesheet"
+      (let [e ((:current-timer b) "default" "3")]
+        (is (= "11" (:id e)))
+        (is (= (at "2026-01-02T04:00:00Z") (:start e)))
+        (is (= "PT0S" (:duration e)))))
+    (is (= "invalid Kimai project ID: \"x\" is not numeric" (message #((:tasks b) "default" "x"))))))
+
+(deftest kimai-writes
+  (let [ts {"id" 12 "begin" "2026-01-02T05:04:05+02:00" "project" 1 "activity" 5}
+        [send! requests] (fake/transport {["POST" (str kapi "/timesheets")] ts
+                                          ["PATCH" (str kapi "/timesheets/12/stop")] ts
+                                          ["PATCH" (str kapi "/timesheets/12")] ts})
+        b (kimai/backend {:server-url "https://kimai.example" :token "t" :transport send!
+                          :zone {:offset 7200}})
+        start (at "2026-01-02T03:04:05Z")]
+    ((:start-timer b) "default" {:project-id "1" :task-id "5" :billable true :tags ["x" "y"]} start)
+    (is (= {"begin" "2026-01-02T05:04:05+02:00" "project" 1 "activity" 5 "billable" true "tags" "x,y"}
+           (json/read-str (:body (last @requests)))) "no description is left out")
+    ((:stop-timer b) "default" "3" {:id "12"} start)
+    (is (= ["PATCH" (str kapi "/timesheets/12/stop") nil]
+           ((juxt :method :url :body) (last @requests))))
+    ((:update-running-timer b) "default" "12" start {:description "d" :project-id "1" :task-id "5"})
+    (is (= "d" (get (json/read-str (:body (last @requests))) "description")))
+    (is (= "Kimai requires a numeric project ID: ID is required"
+           (message #((:start-timer b) "default" {:task-id "5"} start))))
+    (is (= "no Kimai timesheet is active" (message #((:stop-timer b) "default" "3" {} start))))))

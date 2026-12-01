@@ -1,0 +1,17 @@
+(ns jktt.fake-transport
+  "An in-memory transport: answers from `routes`, {[method url] response},
+  and records every request in the returned atom."
+  (:require [clojure.data.json :as json]))
+
+(defn transport
+  "[send! requests]. A route's response is {:status :body} or a value encoded
+  as a 200 JSON body; an unknown route is a 404."
+  [routes]
+  (let [requests (atom [])]
+    [(fn [request]
+       (swap! requests conj request)
+       (let [r (get routes [(:method request) (:url request)] ::none)]
+         (cond (= ::none r) {:status 404 :body ""}
+               (and (map? r) (contains? r :status)) r
+               :else {:status 200 :body (json/write-str r)})))
+     requests]))

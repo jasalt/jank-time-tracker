@@ -1,0 +1,153 @@
+(ns jktt.kimai
+  "The Kimai 2.x REST backend. One instance is one synthetic workspace (scope),
+  projects are projects, activities are tasks, timesheets are entries, and tag
+  names occupy the neutral tags field."
+  (:require [clojure.data.json :as json]
+            [clojure.string :as str]
+            [jktt.chrono :as chrono]
+            [jktt.http :as http]
+            [jktt.jsonx :as j]))
+
+(def instance-scope-id "default")
+
+(defn- invalid! [message] (throw (ex-info message {:kind :invalid-input})))
+
+(defn base-url
+  "The API URL of the instance at `server-url`: http(s) with a host, `/api`
+  appended when absent."
+  [server-url]
+  (let [trimmed (str/replace (str/trim (or server-url "")) #"/+$" "")]
+    (when (str/blank? trimmed) (invalid! "Kimai server URL is required"))
+    (when-not (re-matches #"https?://[^/?#\s]+(/.*)?" trimmed)
+      (invalid! (str "invalid Kimai server URL \"" trimmed "\"")))
+    (if (str/ends-with? trimmed "/api") trimmed (str trimmed "/api"))))
+
+(defn- numeric-id [value context]
+  (let [trimmed (str/trim (or value ""))]
+    (when (str/blank? trimmed) (invalid! (str context ": ID is required")))
+    (when-not (re-matches #"-?[0-9]+" trimmed)
+      (invalid! (str context ": \"" trimmed "\" is not numeric")))
+    (parse-long trimmed)))
+
+(defn map-timesheet [v]
+  (let [m (j/object "Kimai" v)]
+    {:id (j/id (get m "id"))
+     :description (j/string m "description")
+     :project-id (:id (j/relation m "project"))
+     :task-id (:id (j/relation m "activity"))
+     :start (j/timestamp m "begin")
+     :end (j/timestamp m "end")
+     :duration (str "PT" (long (j/number m "duration")) "S")
+     :workspace-id instance-scope-id
+     :user-id (:id (j/relation m "user"))
+     :billable (j/boolean* m "billable")
+     :tags (j/strings m "tags")}))
+
+(defn timer-body
+  "Kimai requires numeric project and activity IDs; tag names go as one
+  comma-separated string. `begin` is local time with its offset."
+  [zone input start]
+  (json/write-str
+   (cond-> {"begin" (chrono/format-offset zone start)
+            "project" (numeric-id (:project-id input) "Kimai requires a numeric project ID")
+            "activity" (numeric-id (:task-id input) "Kimai requires a numeric activity/task ID")
+            "billable" (boolean (:billable input))}
+     (seq (:description input)) (assoc "description" (:description input))
+     (seq (:tags input)) (assoc "tags" (str/join "," (:tags input))))))
+
+(defn backend
+  "A backend over the Kimai instance at `server-url` with API `token`, sending
+  through `transport`; `zone` formats `begin`."
+  [{:keys [server-url token transport zone] :or {zone :local}}]
+  (when (str/blank? token) (invalid! "Kimai API token is required"))
+  (let [api (base-url server-url)
+        request (fn [method endpoint body]
+                  (let [response (transport {:method method :url (str api endpoint) :body body
+                                             :headers (cond-> {"Authorization" (str "Bearer " token)
+                                                               "Accept" "application/json"}
+                                                        body (assoc "Content-Type" "application/json"))})]
+                    (when-not (http/ok? response)
+                      (throw (ex-info (str "Kimai API returned status " (http/detail response))
+                                      {:kind :api-status :status (:status response)})))
+                    (http/read-json "Kimai" (:body response))))
+        get* #(request "GET" % nil)]
+    {:current-user
+     (fn []
+       (let [m (j/object "Kimai" (get* "/users/me"))
+             alias (j/string m "alias")]
+         {:id (j/id (get m "id"))
+          :name (if (seq alias) alias (j/string m "username"))
+          :email (j/string m "email")}))
+
+     :workspaces
+     (fn []
+       (let [host (second (re-find #"^https?://([^/:]+)" api))]
+         [{:id instance-scope-id :name (if (seq host) (str "Kimai @ " host) "Kimai")}]))
+
+     :projects
+     (fn [_workspace-id]
+       (mapv (fn [m]
+               (let [customer (j/relation m "customer")]
+                 {:id (j/id (get m "id")) :name (j/string m "name")
+                  :client-id (:id customer) :client-name (:name customer)
+                  :workspace-id instance-scope-id :color (j/string m "color")
+                  :billable (j/boolean* m "billable")
+                  :archived (not (j/boolean* m "visible"))}))
+             (j/objects "Kimai" (get* "/projects?order=ASC&orderBy=name&visible=1"))))
+
+     :tasks
+     (fn [_workspace-id project-id]
+       (numeric-id project-id "invalid Kimai project ID")
+       (into []
+             (keep (fn [m]
+                     (let [project (:id (j/relation m "project"))]
+                       ;; Kimai ignores the filter for an unknown project and
+                       ;; returns every activity; another project's is never valid.
+                       (when (or (empty? project) (= project project-id))
+                         {:id (j/id (get m "id")) :name (j/string m "name")
+                          ;; global activities have no project; they were asked for this one
+                          :project-id project-id
+                          :status (if (j/boolean* m "visible") "ACTIVE" "ARCHIVED")}))))
+             (j/objects "Kimai" (get* (str "/activities?order=ASC&orderBy=name&project="
+                                           (http/escape project-id) "&visible=1")))))
+
+     :recent-entries
+     (fn [_workspace-id _user-id limit]
+       (mapv map-timesheet
+             (j/objects "Kimai" (get* (str "/timesheets?order=DESC&orderBy=begin&page=1&size="
+                                           (max 1 (min 500 limit)))))))
+
+     :entry
+     (fn [_workspace-id entry-id]
+       (numeric-id entry-id "invalid Kimai entry ID")
+       (map-timesheet (get* (http/url "" "/timesheets/{}" entry-id))))
+
+     ;; several active timesheets: the newest
+     :current-timer
+     (fn [_workspace-id _user-id]
+       (let [active (mapv map-timesheet (j/objects "Kimai" (get* "/timesheets/active")))]
+         (when (seq active)
+           (reduce (fn [a b] (if (> (or (:start b) 0) (or (:start a) 0)) b a)) active))))
+
+     :start-timer
+     (fn [_workspace-id input start]
+       (map-timesheet (request "POST" "/timesheets" (timer-body zone input start))))
+
+     ;; Kimai stops the given timesheet at server time.
+     :stop-timer
+     (fn [_workspace-id _user-id current _end]
+       (when (str/blank? (:id current))
+         (throw (ex-info "no Kimai timesheet is active" {:kind :no-running-timer})))
+       (map-timesheet (request "PATCH" (http/url "" "/timesheets/{}/stop" (:id current)) nil)))
+
+     :update-running-timer
+     (fn [_workspace-id entry-id start input]
+       (numeric-id entry-id "invalid Kimai entry ID")
+       (map-timesheet (request "PATCH" (http/url "" "/timesheets/{}" entry-id)
+                               (timer-body zone input start))))
+
+     :delete-entry
+     (fn [_workspace-id entry-id]
+       (numeric-id entry-id "invalid Kimai entry ID")
+       (request "DELETE" (http/url "" "/timesheets/{}" entry-id) nil)
+       nil)}))
