@@ -66,20 +66,15 @@
                                          (assoc-in [:form :task-id] ""))))
 
         load-tasks!
-        (fn [project-id selected-task-id]
+        (fn [project-id]
           (let [sequence (:task-seq (swap! state update :task-seq inc))]
             (swap! state assoc :tasks {:items [] :loading true})
             (background! #(app/tasks svc project-id)
                          (fn [tasks error]
                            (when (and (= sequence (:task-seq @state))
                                       (= project-id (get-in @state [:form :project-id])))
-                             (if error
-                               (do (set-error! error) (reset-tasks!))
-                               (let [options (vm/task-options tasks)
-                                     selected (:id (nth options (vm/index-of options selected-task-id)))]
-                                 (swap! state #(-> %
-                                                   (assoc :tasks {:items tasks :loading false})
-                                                   (assoc-in [:form :task-id] selected))))))))))
+                             (swap! state assoc :tasks {:items (or tasks []) :loading false})
+                             (when error (set-error! error)))))))
 
         apply-snapshot!
         (fn [snapshot]
@@ -91,7 +86,7 @@
               running
               (do (swap! state assoc :form (select-keys running [:description :project-id :task-id :billable]))
                   (if (seq (:project-id running))
-                    (load-tasks! (:project-id running) (:task-id running))
+                    (load-tasks! (:project-id running))
                     (reset-tasks!)))
               was-running
               (do (swap! state assoc :form empty-form)
@@ -150,11 +145,11 @@
                   (let [project (first (filter #(= id (:id %)) (get-in @state [:snapshot :projects])))]
                     (swap! state update :form assoc :project-id id :task-id ""
                            :billable (boolean (:billable project)))
-                    (load-tasks! id "")))))))
+                    (load-tasks! id)))))))
 
         task-selected!
         (fn [index]
-          (let [options (vm/task-options (get-in @state [:tasks :items]))]
+          (let [options (vm/task-options (get-in @state [:tasks :items]) (get-in @state [:form :task-id]))]
             (when (< index (count options))
               (swap! state assoc-in [:form :task-id] (:id (nth options index))))))
 
@@ -181,7 +176,7 @@
                 now @now
                 controls (vm/controls (some? running) busy (seq (:project-id form)))
                 project-options (vm/project-options projects)
-                task-options (vm/task-options (:items tasks))
+                task-options (vm/task-options (:items tasks) (:task-id form))
                 today (d/today-total (cond-> entries running (conj running)) now zone)]
             [:vbox {:padding 12 :spacing 10}
              [:vbox {:id "tracker" :style (card-style "tracker") :padding 14 :spacing 8}

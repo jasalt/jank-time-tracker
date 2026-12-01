@@ -26,8 +26,12 @@
 (defn project-options [projects]
   (options no-project (map project-label projects) (map :id projects)))
 
-(defn task-options [tasks]
-  (options no-task (map :name tasks) (map :id tasks)))
+(defn task-options
+  ([tasks] (task-options tasks nil))
+  ([tasks selected]
+   (cond-> (options no-task (map :name tasks) (map :id tasks))
+     (and (seq selected) (not-any? #(= selected (:id %)) tasks))
+     (conj {:id selected :label (str "Task " (short-id selected))}))))
 
 (defn index-of
   "The option index for `id`, or 0 (the empty choice) when absent."
