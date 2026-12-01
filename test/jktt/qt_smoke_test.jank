@@ -59,6 +59,7 @@
         (fn [] (check "entries shown" ["late" "early"] [(a/text "title-b") (a/text "title-a")]))
         (fn [] (check "idle" ["Start" "00:00:00" ""] [(a/text "start-stop") (a/text "elapsed") (a/text "status")]))
         (fn [] (check "projects offered" "No project" (a/text "project")))
+        (fn [] (a/screenshot! "target/screenshots/idle.png"))
 
         (fn [] (a/type! "description" "GUI work"))
         (fn [] (a/choose! "project" 1))
@@ -76,6 +77,7 @@
         (fn [] (a/click! "save"))
         (wait "the save" (status-is "Saving timer complete."))
         (fn [] (check "saved" "GUI work, revised" (:description (running state))))
+        (fn [] (a/screenshot! "target/screenshots/running.png"))
 
         (fn [] (a/click! "start-stop"))
         (wait "the stop" (status-is "Stopping timer complete."))
@@ -98,6 +100,7 @@
         (fn [] (a/click! "start-stop"))
         (wait "an error" (status-is "Error: start timer: Fake API returned status 400"))
         (fn [] (check "still idle" "Start" (a/text "start-stop")))
+        (fn [] (a/screenshot! "target/screenshots/error.png"))
 
         (fn [] (swap! state update :failures dissoc :start-timer))
         (fn [] (a/click! "refresh"))

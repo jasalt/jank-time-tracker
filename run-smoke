@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Build the desktop smoke test and drive jktt-qt over a fake backend.
-# Headless unless QT_QPA_PLATFORM is already set. Env: as build.sh.
+# Headless unless QT_QPA_PLATFORM is already set. Screenshots of the idle,
+# running and error states land in target/screenshots. Env: as build.sh.
 set -euo pipefail
 cd "$(dirname "$0")"
 ./build.sh smoke
+mkdir -p target/screenshots
 QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen} exec target/jktt-qt-smoke
