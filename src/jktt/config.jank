@@ -9,7 +9,8 @@
   GTT_WORKSPACE_NAME for any provider."
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
-            [jktt.domain :as d])
+            [jktt.domain :as d]
+            [jktt.http :as http])
   (:include "jktt/native.hpp"))
 
 (defn getenv
@@ -46,13 +47,13 @@
 (defn decode
   "A config from the JSON text of a config file."
   [path text]
-  (let [value (try (json/read-str text)
-                   (catch cpp/jank.runtime.object_ref e
-                     (throw (ex-info (str "decode " path ": " (ex-message e)) {:kind :config-io}))))]
-    (when-not (map? value)
+  (let [value (volatile! nil)]
+    (when-let [error (http/json-error (vreset! value (json/read-str text)))]
+      (throw (ex-info (str "decode " path ": " error) {:kind :config-io})))
+    (when-not (map? @value)
       (throw (ex-info (str "decode " path ": expected a JSON object") {:kind :config-io})))
     (into {} (for [[k file-key] file-keys]
-               [k (let [v (get value file-key)] (if (string? v) v ""))]))))
+               [k (let [v (get @value file-key)] (if (string? v) v ""))]))))
 
 (defn encode
   "The gtt file layout: provider and server_url are left out when empty."

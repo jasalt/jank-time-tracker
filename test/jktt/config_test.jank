@@ -44,7 +44,11 @@
     (spit path "[1, 2]")
     (is (= (str "decode " path ": expected a JSON object")
            (try ((:load (config/file-store {:path path}))) nil
-                (catch cpp/jank.runtime.object_ref e (ex-message e)))))))
+                (catch cpp/jank.runtime.object_ref e (ex-message e)))))
+    (spit path "{nope")
+    (is (re-find #"^decode .*config.json: .*parse error"
+                 (try ((:load (config/file-store {:path path}))) ""
+                      (catch cpp/jank.runtime.object_ref e (ex-message e)))))))
 
 (deftest environment-overrides
   (let [env {"CLOCKIFY_API_KEY" "ck" "GTT_WORKSPACE_ID" "gw"}]
