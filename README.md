@@ -1,12 +1,10 @@
 # Jank Time Tracker (jktt)
 
-A port of [gtt](../time-tracker-factory/gtt)'s command line and desktop
-tracker to [jank](https://jank-lang.org), following its Zig port
-[ztt](../time-tracker-factory/ztt) closely. Like them it tracks time against
-**Clockify** or a self-hosted **Kimai 2**, and it shares gtt's configuration
-file, so any of the clients can be used on the same setup.
+Track time with **Clockify** or a self-hosted **Kimai 2** instance from the
+terminal or desktop. Both clients are written in [jank](https://jank-lang.org)
+and use the same configuration.
 
-- `jktt`: the command line, with gtt's commands, flags and JSON field names.
+- `jktt`: the command-line client for managing timers and querying entries, projects and tasks.
 - `jktt-qt`: the desktop tracker, a Qt Widgets window built with
   [glimmer](../jankyard/glimmer) and [glimmer-qt](../jankyard/glimmer-qt).
   It has the tracker form (description, project, task/activity, billable),
@@ -57,16 +55,14 @@ jktt delete <entry-id>
 jktt-qt
 ```
 
-Configuration lives in `${XDG_CONFIG_HOME:-~/.config}/gtt/config.json` (mode
-0600), gtt's file, with gtt's fallback to the legacy clockify-tui file.
-`GTT_PROVIDER`, `GTT_SERVER_URL`, `GTT_API_KEY`, `GTT_USER_ID`,
-`GTT_WORKSPACE_ID`, `GTT_WORKSPACE_NAME` and, for Clockify, the `CLOCKIFY_*`
-variables override it.
+Use `jktt configure` to save credentials and workspace settings in a private
+configuration file (mode `0600`). Use `jktt config` to inspect the effective
+settings with the API key redacted. See [`src/jktt/config.jank`](src/jktt/config.jank)
+for the file location and supported environment overrides.
 
 **Known limitation:** In both `jktt status` and the desktop tracker, “Today”
 uses the 30 most recent entries plus the current timer. If more entries overlap
-this local day, the displayed total omits the older ones. Like gtt and ztt,
-jktt does not make a separate date-filtered request for the full day.
+this local day, the displayed total omits the older ones.
 
 ## Interactive GUI development
 
@@ -110,7 +106,7 @@ waypipe --compress lz4 ssh -F /home/user/.lima/default/ssh.config lima-default
 
 ## Architecture
 
-gtt's layering; dependencies point inward:
+The CLI and desktop window use the same application and domain logic:
 
 ```
 jktt.cli, jktt.qt ──→ jktt.app ──→ jktt.domain
@@ -124,9 +120,9 @@ jktt.clockify, jktt.kimai, jktt.config, jktt.curl ──→ jktt.domain, jktt.ht
 | `src/jktt/app.jank` | The use cases. A service is a backend factory, a config store and a clock |
 | `src/jktt/clockify.jank`, `kimai.jank` | The providers, each a map of functions over a transport |
 | `src/jktt/http.jank`, `curl.jank`, `curl.hpp` | Requests and errors; the libcurl transport (30 s timeout, 8 MiB cap) |
-| `src/jktt/config.jank` | gtt's config file and environment overrides |
+| `src/jktt/config.jank` | Configuration file and environment overrides |
 | `src/jktt/cli.jank` | The `jktt` commands |
-| `src/jktt/view_model.jank` | ztt's toolkit-independent view rules: option labels, entry text, enablement, status lines |
+| `src/jktt/view_model.jank` | Toolkit-independent view rules: option labels, entry text, enablement, status lines |
 | `src/jktt/qt.jank` | The window. Use cases run in worker futures and answer on the GUI thread; loads and mutations are serialized; a sequence number drops stale task lists |
 
 ## Testing
@@ -143,22 +139,10 @@ jktt.clockify, jktt.kimai, jktt.config, jktt.curl ──→ jktt.domain, jktt.ht
 
 ## Memory
 
-`jktt-qt` idle with a Kimai's data loaded, on Xvfb:
+`jktt-qt` idle with Kimai data loaded, on Xvfb:
 80 MB RSS / 70 MB PSS ([evidence](test-results/2026-12-01T18-50-42Z/README.md#memory)).
-ztt reports 47 MB / 37 MB for `ztt-qt` and 169 MB / 157 MB for `gtt-fyne`
-on the same kind of setup. About 23 MB of jktt's is jank's runtime, mostly
+About 23 MB comes from the jank runtime, mostly
 the garbage-collected heap filled while `clojure.core` loads.
-
-## Differences from gtt and ztt
-
-- JSON output is sorted by key (jank's `clojure.data.json`); the names and
-  values are gtt's, and a missing timestamp is `null`, as in ztt.
-- The snapshot loads the running timer, recent entries and projects one after
-  the other; gtt and ztt load them concurrently.
-- The window uses the platform's style rather than ztt's dark theme.
-- Clockify projects' billable/archived flags and Kimai's dropping of other
-  projects' activities follow ztt's fixes.
-- Messages and help refer to `jktt`.
 
 ## Porting to jank
 
@@ -188,7 +172,5 @@ What it took, as of jank 0.1-alpha:
 
 ## Credits
 
-- [gtt](https://github.com/jasalt/go-time-tracker) and its Zig port ztt,
-  whose CLI, Kimai test runner and view model this follows.
 - [mr-clean](https://bitbucket.org/sonwh98/mr-clean/) and
   [glimmer](https://github.com/jolt-lang/glimmer) for the reactive model.
