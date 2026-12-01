@@ -220,8 +220,7 @@
                            :highlighted true :sensitive (:primary-enabled controls)
                            :on-click toggle!}]
                  [:button {:id "save" :label "Save changes" :sensitive (:save-enabled controls)
-                           :on-click save!}]]
-                [:spacer {}]]]]
+                           :on-click save!}]]]]]
              [:hbox {:spacing 8}
               [:label {:label "Recent entries" :font-weight 600 :hexpand true}]
               [:label {:id "today" :label (str "Today: " (chrono/format-clock today))}]
