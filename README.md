@@ -15,12 +15,17 @@ and use the same configuration.
 
 ## Requirements
 
-- jank with working AOT (`jank check-health`).
-- libcurl and Qt 6 Widgets development files, and patchelf for a Nix-built
-  jank (Fedora: `sudo dnf install libcurl-devel qt6-qtbase-devel patchelf`).
 - A [jankyard](../jankyard) checkout next to this one, for glimmer and
   glimmer-qt (or set `GLIMMER=/path/to/jankyard`).
-- For the tests: python3; for the Kimai tests also jq and podman.
+- Either **[devenv](https://devenv.sh)** (recommended) or a manual setup.
+  - devenv: a [jank](https://github.com/jank-lang/jank) checkout next to this
+    one (`../jank`). Run `devenv shell` (or `devenv shell -- ./build.sh`): it
+    provides jank, Qt 6, libcurl and python3 from one pinned nixpkgs, so
+    nothing else is installed or patched. The first run builds jank.
+  - Manual: jank with working AOT (`jank check-health`), libcurl and Qt 6
+    Widgets development files, python3, and patchelf for a Nix-built jank
+    (Fedora: `sudo dnf install libcurl-devel qt6-qtbase-devel patchelf`).
+- For the Kimai tests also jq and podman.
 
 ## Build and run
 
@@ -66,8 +71,8 @@ this local day, the displayed total omits the older ones.
 
 ## Interactive GUI development
 
-Run `./build.sh gui-dev` from a graphical terminal. It needs `jank` on `PATH`,
-`JANK=/path/to/jank`, or the cached Nix installation from a previous build. The fixture window uses the in-memory test provider, not saved
+Run `devenv shell -- gui-dev` (or `./build.sh gui-dev` in a manual setup) from
+a graphical terminal. The fixture window uses the in-memory test provider, not saved
 credentials or live services. It starts with two completed entries and a running
 timer. Start, stop, save, continue and delete only change this process's data.
 
@@ -89,7 +94,7 @@ waypipe --compress lz4 ssh -F "$HOME/.lima/default/ssh.config" lima-default
 ```
 
 In **that guest shell**, change to the project directory and run
-`QT_QPA_PLATFORM=wayland ./build.sh gui-dev`. Setting `QT_QPA_PLATFORM` alone
+`QT_QPA_PLATFORM=wayland devenv shell -- gui-dev`. Setting `QT_QPA_PLATFORM` alone
 in a plain SSH shell does not forward a display. The app writes the guest nREPL
 port to `.nrepl-port`. On the **host**, run this from the same shared checkout
 and leave the tunnel open (for the `default` Lima instance):

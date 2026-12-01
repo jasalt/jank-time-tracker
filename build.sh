@@ -6,6 +6,8 @@
 #   ./build.sh gui-dev          run interactive Qt fixtures with nREPL (JIT)
 #   ./build.sh smoke            the desktop smoke test (target/jktt-qt-smoke)
 #   ./build.sh kimai-gui        the desktop Kimai test (target/jktt-qt-kimai)
+# Run inside `devenv shell` (see devenv.nix), or see tools/jank-env.sh for the
+# legacy system-library setup.
 # Env: JANK (jank executable, default: jank on PATH), OPT (default: 2),
 #      GLIMMER (jankyard checkout holding glimmer and glimmer-qt, default:
 #      ../jankyard)
@@ -23,22 +25,8 @@ if [[ -d target/_cache && -n $(find src "$GLIMMER/glimmer-qt/src" -name '*.hpp' 
   rm -rf target/_cache
 fi
 
-# pkg-config gives "-I/path -DNAME -lfoo"; jank wants them as separate args.
-qt_flags() {
-  local f
-  for f in $(pkg-config --cflags --libs Qt6Widgets); do
-    case $f in
-      -I*|-D*|-L*) printf '%s\n%s\n' "${f:0:2}" "${f:2}" ;;
-      -l*) printf '%s\n' "$f" ;;
-    esac
-  done
-}
-
 qt_build() { # qt_build NAMESPACE NAME MODULE-PATH
-  local flags
-  mapfile -t flags < <(qt_flags)
-  "$JANK" -O"$OPT" "${flags[@]}" -I src -I "$GLIMMER/glimmer-qt/src" -I target/sysinc \
-    -L /usr/lib64 -lcurl \
+  "$JANK" -O"$OPT" "${qt_flags[@]}" "${curl_flags[@]}" -I src -I "$GLIMMER/glimmer-qt/src" \
     --module-path "$GLIMMER/glimmer/src:$GLIMMER/glimmer-qt/src:$3" \
     compile "$1" --name "$2"
   echo "built target/$2"
@@ -53,14 +41,13 @@ if [[ $what == gui-dev ]]; then
       fi ;;
   esac
   echo 'Starting the fixture window and local nREPL (first JIT startup may take a moment)…' >&2
-  mapfile -t flags < <(qt_flags)
-  exec "$JANK" "${flags[@]}" -I src -I "$GLIMMER/glimmer-qt/src" -I target/sysinc \
-    -L /usr/lib64 -lcurl --module-path "$GLIMMER/glimmer/src:$GLIMMER/glimmer-qt/src:src:test" \
+  exec "$JANK" "${qt_flags[@]}" "${curl_flags[@]}" -I src -I "$GLIMMER/glimmer-qt/src" \
+    --module-path "$GLIMMER/glimmer/src:$GLIMMER/glimmer-qt/src:src:test" \
     run-main jktt.gui-dev
 fi
 
 if [[ $what == all || $what == cli ]]; then
-  "$JANK" -O"$OPT" -I src -I target/sysinc -L /usr/lib64 -lcurl \
+  "$JANK" -O"$OPT" "${curl_flags[@]}" -I src \
     --module-path src compile jktt.cli --name jktt
   echo "built target/jktt"
 fi

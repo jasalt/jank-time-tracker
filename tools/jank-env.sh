@@ -1,16 +1,41 @@
-# Sourced by run-tests and build.sh. Sets JANK and JANK_EXTRA_FLAGS, and
-# prepares target/sysinc, for building against the system's libcurl and Qt.
+# Sourced by run-tests and build.sh. Sets JANK, JANK_EXTRA_FLAGS and the
+# `curl_flags` and `qt_flags` arrays (jank wants "-I", "dir" as separate words).
 #
-# A Nix-built jank runs on Nix glibc, older than the one the system libraries
-# need, and jank loads every module into its JIT (also when compiling), which
-# must dlopen them. So the compiler runs from a copy patched to use the system
-# loader, with /usr/lib64 first in its RUNPATH; it sits next to a `lib` link so
-# it still finds its resources. Binaries link with the system loader and skip
-# the link-time glibc version check. JANK_EXTRA_FLAGS needs its leading space:
-# the Nix wrapper joins it to its own flags with ':' while jank splits on spaces.
+# In `devenv shell` (JKTT_NIX_ENV=1, see devenv.nix) jank, Qt and libcurl come
+# from one nixpkgs, share a glibc, and everything works as is: the flags come
+# from pkg-config.
+#
+# Otherwise, with a Nix-built jank and the system's libraries (the legacy
+# setup): a Nix-built jank runs on Nix glibc, older than the one the system
+# libraries need, and jank loads every module into its JIT (also when
+# compiling), which must dlopen them. So the compiler runs from a copy patched
+# to use the system loader, with /usr/lib64 first in its RUNPATH; it sits next
+# to a `lib` link so it still finds its resources. Binaries link with the system
+# loader and skip the link-time glibc version check. JANK_EXTRA_FLAGS needs its
+# leading space: the Nix wrapper joins it to its own flags with ':' while jank
+# splits on spaces.
 #
 # target/sysinc holds only the system headers we need: putting /usr/include on
 # the path would shadow the Nix glibc headers jank compiles with.
+
+# "-I/path -DNAME -lfoo" from pkg-config as separate words, one per line.
+pkg_flags() {
+  local f
+  for f in $(pkg-config --cflags --libs "$@"); do
+    case $f in
+      -I*|-D*|-L*) printf '%s\n%s\n' "${f:0:2}" "${f:2}" ;;
+      -l*) printf '%s\n' "$f" ;;
+    esac
+  done
+}
+
+if [[ -n ${JKTT_NIX_ENV:-} ]]; then
+  JANK=${JANK:-jank}
+  command -v "$JANK" >/dev/null || { echo "jank is not on PATH in this devenv shell." >&2; exit 1; }
+  mapfile -t curl_flags < <(pkg_flags libcurl)
+  mapfile -t qt_flags < <(pkg_flags Qt6Widgets)
+  return 0 2>/dev/null || exit 0
+fi
 
 # A fresh shell may no longer be in the Nix environment used for the last
 # build. The cached lib link identifies that exact installation; use its
@@ -20,7 +45,7 @@ if [[ -z ${JANK:-} ]] && ! command -v jank >/dev/null && [[ -x target/jank-sys/l
 fi
 JANK=${JANK:-jank}
 if ! jank_cmd=$(command -v "$JANK") || [[ ! -x $jank_cmd ]]; then
-  printf 'Cannot find jank executable (%s). Activate your jank environment or set JANK=/path/to/jank.\n' "$JANK" >&2
+  printf 'Cannot find jank executable (%s). Run inside `devenv shell`, activate your jank environment or set JANK=/path/to/jank.\n' "$JANK" >&2
   exit 1
 fi
 jank_real=$(readlink -f "$jank_cmd")
@@ -44,3 +69,5 @@ fi
 
 mkdir -p target/sysinc
 ln -sfn /usr/include/curl target/sysinc/curl
+curl_flags=(-I target/sysinc -L /usr/lib64 -lcurl)
+mapfile -t qt_flags < <(pkg_flags Qt6Widgets)

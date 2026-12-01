@@ -14,5 +14,5 @@ trap 'kill "$server_PID" 2>/dev/null' EXIT
 read -r port <&"${server[0]}"
 export JKTT_TEST_SERVER=http://127.0.0.1:$port
 
-"$JANK" -I src -I target/sysinc -L /usr/lib64 -lcurl \
+"$JANK" "${curl_flags[@]}" -I src \
   --module-path src:test run-main jktt.test-runner -- "$@"
