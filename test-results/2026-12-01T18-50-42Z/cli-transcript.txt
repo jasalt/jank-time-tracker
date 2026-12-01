@@ -1,0 +1,2073 @@
+## K01 authenticate and discover
+
+$ jktt discover --provider kimai --server-url http://127.0.0.1:8001 --api-key invalid-token --json
+Error: load current user: Kimai API returned status 401 Unauthorized
+[exit 1]
+
+$ jktt configure --provider kimai --server-url http://127.0.0.1:8001 --api-key invalid-token
+Error: load current user: Kimai API returned status 401 Unauthorized
+[exit 1]
+
+$ jktt config
+provider: clockify
+server: 
+API key/token: 
+user: 
+scope:  ()
+[exit 0]
+
+$ jktt discover --provider kimai --server-url http://127.0.0.1:8001 --api-key <redacted> --json
+{
+  "user": {
+    "email": "admin@example.test",
+    "id": "1",
+    "name": "admin"
+  },
+  "workspaces": [
+    {
+      "id": "default",
+      "name": "Kimai @ 127.0.0.1"
+    }
+  ]
+}
+[exit 0]
+
+$ jktt configure --provider kimai --server-url http://127.0.0.1:8001 --api-key <redacted>
+configured scope Kimai @ 127.0.0.1 (default) for user 1
+[exit 0]
+
+$ jktt config
+provider: kimai
+server: http://127.0.0.1:8001
+API key/token: *********************<redacted>
+user: 1
+scope: Kimai @ 127.0.0.1 (default)
+[exit 0]
+
+## K02 project and activity choices
+
+$ jktt projects --json
+[
+  {
+    "clientId": "1",
+    "clientName": "",
+    "color": "",
+    "id": "1",
+    "isArchived": false,
+    "isBillable": true,
+    "name": "E2E Project",
+    "workspaceId": "default"
+  }
+]
+[exit 0]
+
+$ jktt tasks --project 1 --json
+[
+  {
+    "id": "1",
+    "name": "E2E Activity",
+    "projectId": "1",
+    "status": "ACTIVE"
+  }
+]
+[exit 0]
+
+## K03 empty snapshot
+
+$ jktt status
+no timer running
+today 00:01:00
+[exit 0]
+
+$ jktt status --json
+{
+  "entries": [
+    {
+      "billable": false,
+      "description": "jktt E2E updated",
+      "id": "24",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-12-01T18:51:00Z",
+        "start": "2026-12-01T18:50:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-tui E2E updated",
+      "id": "22",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT120S",
+        "end": "2026-10-19T08:20:00Z",
+        "start": "2026-10-19T08:18:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-qt E2E updated",
+      "id": "20",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:17:00Z",
+        "start": "2026-10-19T08:16:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-tui E2E updated",
+      "id": "18",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:02:00Z",
+        "start": "2026-10-19T08:01:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-qt E2E updated",
+      "id": "16",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:00:00Z",
+        "start": "2026-10-19T07:59:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt E2E updated",
+      "id": "14",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T07:59:00Z",
+        "start": "2026-10-19T07:58:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt E2E updated",
+      "id": "12",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T07:53:00Z",
+        "start": "2026-10-19T07:52:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "8",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:43:00Z",
+        "start": "2026-10-19T04:42:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt-qt E2E updated",
+      "id": "5",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT120S",
+        "end": "2026-10-19T04:37:00Z",
+        "start": "2026-10-19T04:35:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "3",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:32:00Z",
+        "start": "2026-10-19T04:31:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "1",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:31:00Z",
+        "start": "2026-10-19T04:30:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    }
+  ],
+  "projects": [
+    {
+      "clientId": "1",
+      "clientName": "",
+      "color": "",
+      "id": "1",
+      "isArchived": false,
+      "isBillable": true,
+      "name": "E2E Project",
+      "workspaceId": "default"
+    }
+  ],
+  "running": null,
+  "todaySeconds": 60
+}
+[exit 0]
+
+## K04/K05 start with metadata and tags
+
+$ jktt start --description jktt E2E first --project 1 --task 1 --billable --tags client,review
+started 26
+[exit 0]
+
+$ jktt status --json
+{
+  "entries": [
+    {
+      "billable": false,
+      "description": "jktt E2E updated",
+      "id": "24",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-12-01T18:51:00Z",
+        "start": "2026-12-01T18:50:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-tui E2E updated",
+      "id": "22",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT120S",
+        "end": "2026-10-19T08:20:00Z",
+        "start": "2026-10-19T08:18:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-qt E2E updated",
+      "id": "20",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:17:00Z",
+        "start": "2026-10-19T08:16:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-tui E2E updated",
+      "id": "18",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:02:00Z",
+        "start": "2026-10-19T08:01:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-qt E2E updated",
+      "id": "16",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:00:00Z",
+        "start": "2026-10-19T07:59:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt E2E updated",
+      "id": "14",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T07:59:00Z",
+        "start": "2026-10-19T07:58:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt E2E updated",
+      "id": "12",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T07:53:00Z",
+        "start": "2026-10-19T07:52:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "8",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:43:00Z",
+        "start": "2026-10-19T04:42:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt-qt E2E updated",
+      "id": "5",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT120S",
+        "end": "2026-10-19T04:37:00Z",
+        "start": "2026-10-19T04:35:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "3",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:32:00Z",
+        "start": "2026-10-19T04:31:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "1",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:31:00Z",
+        "start": "2026-10-19T04:30:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    }
+  ],
+  "projects": [
+    {
+      "clientId": "1",
+      "clientName": "",
+      "color": "",
+      "id": "1",
+      "isArchived": false,
+      "isBillable": true,
+      "name": "E2E Project",
+      "workspaceId": "default"
+    }
+  ],
+  "running": {
+    "billable": true,
+    "description": "jktt E2E first",
+    "id": "26",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT0S",
+      "end": null,
+      "start": "2026-12-01T18:50:44Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  "todaySeconds": 60
+}
+[exit 0]
+
+## K06 running update
+
+$ jktt update --description jktt E2E updated --billable=false
+updated 26
+[exit 0]
+
+$ jktt status --json
+{
+  "entries": [
+    {
+      "billable": false,
+      "description": "jktt E2E updated",
+      "id": "24",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-12-01T18:51:00Z",
+        "start": "2026-12-01T18:50:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-tui E2E updated",
+      "id": "22",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT120S",
+        "end": "2026-10-19T08:20:00Z",
+        "start": "2026-10-19T08:18:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-qt E2E updated",
+      "id": "20",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:17:00Z",
+        "start": "2026-10-19T08:16:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-tui E2E updated",
+      "id": "18",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:02:00Z",
+        "start": "2026-10-19T08:01:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-qt E2E updated",
+      "id": "16",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:00:00Z",
+        "start": "2026-10-19T07:59:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt E2E updated",
+      "id": "14",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T07:59:00Z",
+        "start": "2026-10-19T07:58:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt E2E updated",
+      "id": "12",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T07:53:00Z",
+        "start": "2026-10-19T07:52:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "8",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:43:00Z",
+        "start": "2026-10-19T04:42:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt-qt E2E updated",
+      "id": "5",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT120S",
+        "end": "2026-10-19T04:37:00Z",
+        "start": "2026-10-19T04:35:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "3",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:32:00Z",
+        "start": "2026-10-19T04:31:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "1",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:31:00Z",
+        "start": "2026-10-19T04:30:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    }
+  ],
+  "projects": [
+    {
+      "clientId": "1",
+      "clientName": "",
+      "color": "",
+      "id": "1",
+      "isArchived": false,
+      "isBillable": true,
+      "name": "E2E Project",
+      "workspaceId": "default"
+    }
+  ],
+  "running": {
+    "billable": false,
+    "description": "jktt E2E updated",
+    "id": "26",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT0S",
+      "end": null,
+      "start": "2026-12-01T18:50:44Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  "todaySeconds": 60
+}
+[exit 0]
+
+## K10 elapsed time advances
+
+$ jktt status
+running 26  00:00:00  jktt E2E updated
+today 00:01:00
+[exit 0]
+
+$ jktt status
+running 26  00:00:03  jktt E2E updated
+today 00:01:03
+[exit 0]
+
+## K07 stop
+
+$ jktt stop
+stopped 26
+[exit 0]
+
+$ jktt status --json
+{
+  "entries": [
+    {
+      "billable": false,
+      "description": "jktt E2E updated",
+      "id": "26",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-12-01T18:51:00Z",
+        "start": "2026-12-01T18:50:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "jktt E2E updated",
+      "id": "24",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-12-01T18:51:00Z",
+        "start": "2026-12-01T18:50:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-tui E2E updated",
+      "id": "22",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT120S",
+        "end": "2026-10-19T08:20:00Z",
+        "start": "2026-10-19T08:18:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-qt E2E updated",
+      "id": "20",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:17:00Z",
+        "start": "2026-10-19T08:16:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-tui E2E updated",
+      "id": "18",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:02:00Z",
+        "start": "2026-10-19T08:01:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-qt E2E updated",
+      "id": "16",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:00:00Z",
+        "start": "2026-10-19T07:59:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt E2E updated",
+      "id": "14",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T07:59:00Z",
+        "start": "2026-10-19T07:58:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt E2E updated",
+      "id": "12",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T07:53:00Z",
+        "start": "2026-10-19T07:52:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "8",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:43:00Z",
+        "start": "2026-10-19T04:42:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt-qt E2E updated",
+      "id": "5",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT120S",
+        "end": "2026-10-19T04:37:00Z",
+        "start": "2026-10-19T04:35:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "3",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:32:00Z",
+        "start": "2026-10-19T04:31:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "1",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:31:00Z",
+        "start": "2026-10-19T04:30:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    }
+  ],
+  "projects": [
+    {
+      "clientId": "1",
+      "clientName": "",
+      "color": "",
+      "id": "1",
+      "isArchived": false,
+      "isBillable": true,
+      "name": "E2E Project",
+      "workspaceId": "default"
+    }
+  ],
+  "running": null,
+  "todaySeconds": 120
+}
+[exit 0]
+
+## K08 continue
+
+$ jktt continue 26
+continued as 27
+[exit 0]
+
+$ jktt status --json
+{
+  "entries": [
+    {
+      "billable": false,
+      "description": "jktt E2E updated",
+      "id": "26",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-12-01T18:51:00Z",
+        "start": "2026-12-01T18:50:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "jktt E2E updated",
+      "id": "24",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-12-01T18:51:00Z",
+        "start": "2026-12-01T18:50:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-tui E2E updated",
+      "id": "22",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT120S",
+        "end": "2026-10-19T08:20:00Z",
+        "start": "2026-10-19T08:18:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-qt E2E updated",
+      "id": "20",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:17:00Z",
+        "start": "2026-10-19T08:16:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-tui E2E updated",
+      "id": "18",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:02:00Z",
+        "start": "2026-10-19T08:01:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-qt E2E updated",
+      "id": "16",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:00:00Z",
+        "start": "2026-10-19T07:59:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt E2E updated",
+      "id": "14",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T07:59:00Z",
+        "start": "2026-10-19T07:58:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt E2E updated",
+      "id": "12",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T07:53:00Z",
+        "start": "2026-10-19T07:52:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "8",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:43:00Z",
+        "start": "2026-10-19T04:42:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt-qt E2E updated",
+      "id": "5",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT120S",
+        "end": "2026-10-19T04:37:00Z",
+        "start": "2026-10-19T04:35:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "3",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:32:00Z",
+        "start": "2026-10-19T04:31:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "1",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:31:00Z",
+        "start": "2026-10-19T04:30:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    }
+  ],
+  "projects": [
+    {
+      "clientId": "1",
+      "clientName": "",
+      "color": "",
+      "id": "1",
+      "isArchived": false,
+      "isBillable": true,
+      "name": "E2E Project",
+      "workspaceId": "default"
+    }
+  ],
+  "running": {
+    "billable": false,
+    "description": "jktt E2E updated",
+    "id": "27",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT0S",
+      "end": null,
+      "start": "2026-12-01T18:50:47Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  "todaySeconds": 120
+}
+[exit 0]
+
+$ jktt stop
+stopped 27
+[exit 0]
+
+## K09 delete
+
+$ jktt delete 27
+deleted 27
+[exit 0]
+
+$ jktt list --json
+[
+  {
+    "billable": false,
+    "description": "jktt E2E updated",
+    "id": "26",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-12-01T18:51:00Z",
+      "start": "2026-12-01T18:50:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "jktt E2E updated",
+    "id": "24",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-12-01T18:51:00Z",
+      "start": "2026-12-01T18:50:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "rtt-tui E2E updated",
+    "id": "22",
+    "projectId": "1",
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT120S",
+      "end": "2026-10-19T08:20:00Z",
+      "start": "2026-10-19T08:18:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "rtt-qt E2E updated",
+    "id": "20",
+    "projectId": "1",
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T08:17:00Z",
+      "start": "2026-10-19T08:16:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "rtt-tui E2E updated",
+    "id": "18",
+    "projectId": "1",
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T08:02:00Z",
+      "start": "2026-10-19T08:01:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "rtt-qt E2E updated",
+    "id": "16",
+    "projectId": "1",
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T08:00:00Z",
+      "start": "2026-10-19T07:59:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "rtt E2E updated",
+    "id": "14",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T07:59:00Z",
+      "start": "2026-10-19T07:58:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "rtt E2E updated",
+    "id": "12",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T07:53:00Z",
+      "start": "2026-10-19T07:52:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "ztt E2E updated",
+    "id": "8",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T04:43:00Z",
+      "start": "2026-10-19T04:42:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "ztt-qt E2E updated",
+    "id": "5",
+    "projectId": "1",
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT120S",
+      "end": "2026-10-19T04:37:00Z",
+      "start": "2026-10-19T04:35:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "ztt E2E updated",
+    "id": "3",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T04:32:00Z",
+      "start": "2026-10-19T04:31:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "ztt E2E updated",
+    "id": "1",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T04:31:00Z",
+      "start": "2026-10-19T04:30:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  }
+]
+[exit 0]
+
+## K10 totals and ordering
+
+$ jktt list --json
+[
+  {
+    "billable": false,
+    "description": "jktt E2E updated",
+    "id": "26",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-12-01T18:51:00Z",
+      "start": "2026-12-01T18:50:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "jktt E2E updated",
+    "id": "24",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-12-01T18:51:00Z",
+      "start": "2026-12-01T18:50:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "rtt-tui E2E updated",
+    "id": "22",
+    "projectId": "1",
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT120S",
+      "end": "2026-10-19T08:20:00Z",
+      "start": "2026-10-19T08:18:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "rtt-qt E2E updated",
+    "id": "20",
+    "projectId": "1",
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T08:17:00Z",
+      "start": "2026-10-19T08:16:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "rtt-tui E2E updated",
+    "id": "18",
+    "projectId": "1",
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T08:02:00Z",
+      "start": "2026-10-19T08:01:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "rtt-qt E2E updated",
+    "id": "16",
+    "projectId": "1",
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T08:00:00Z",
+      "start": "2026-10-19T07:59:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "rtt E2E updated",
+    "id": "14",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T07:59:00Z",
+      "start": "2026-10-19T07:58:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "rtt E2E updated",
+    "id": "12",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T07:53:00Z",
+      "start": "2026-10-19T07:52:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "ztt E2E updated",
+    "id": "8",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T04:43:00Z",
+      "start": "2026-10-19T04:42:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "ztt-qt E2E updated",
+    "id": "5",
+    "projectId": "1",
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT120S",
+      "end": "2026-10-19T04:37:00Z",
+      "start": "2026-10-19T04:35:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "ztt E2E updated",
+    "id": "3",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T04:32:00Z",
+      "start": "2026-10-19T04:31:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  },
+  {
+    "billable": false,
+    "description": "ztt E2E updated",
+    "id": "1",
+    "projectId": "1",
+    "tags": [
+      "client",
+      "review"
+    ],
+    "taskId": "1",
+    "timeInterval": {
+      "duration": "PT60S",
+      "end": "2026-10-19T04:31:00Z",
+      "start": "2026-10-19T04:30:00Z"
+    },
+    "userId": "1",
+    "workspaceId": "default"
+  }
+]
+[exit 0]
+
+$ jktt status --json
+{
+  "entries": [
+    {
+      "billable": false,
+      "description": "jktt E2E updated",
+      "id": "26",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-12-01T18:51:00Z",
+        "start": "2026-12-01T18:50:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "jktt E2E updated",
+      "id": "24",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-12-01T18:51:00Z",
+        "start": "2026-12-01T18:50:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-tui E2E updated",
+      "id": "22",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT120S",
+        "end": "2026-10-19T08:20:00Z",
+        "start": "2026-10-19T08:18:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-qt E2E updated",
+      "id": "20",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:17:00Z",
+        "start": "2026-10-19T08:16:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-tui E2E updated",
+      "id": "18",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:02:00Z",
+        "start": "2026-10-19T08:01:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-qt E2E updated",
+      "id": "16",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:00:00Z",
+        "start": "2026-10-19T07:59:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt E2E updated",
+      "id": "14",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T07:59:00Z",
+        "start": "2026-10-19T07:58:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt E2E updated",
+      "id": "12",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T07:53:00Z",
+        "start": "2026-10-19T07:52:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "8",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:43:00Z",
+        "start": "2026-10-19T04:42:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt-qt E2E updated",
+      "id": "5",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT120S",
+        "end": "2026-10-19T04:37:00Z",
+        "start": "2026-10-19T04:35:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "3",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:32:00Z",
+        "start": "2026-10-19T04:31:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "1",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:31:00Z",
+        "start": "2026-10-19T04:30:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    }
+  ],
+  "projects": [
+    {
+      "clientId": "1",
+      "clientName": "",
+      "color": "",
+      "id": "1",
+      "isArchived": false,
+      "isBillable": true,
+      "name": "E2E Project",
+      "workspaceId": "default"
+    }
+  ],
+  "running": null,
+  "todaySeconds": 120
+}
+[exit 0]
+
+## K11 error recovery
+
+$ jktt stop
+Error: no timer is currently running
+[exit 1]
+
+$ jktt start --description jktt E2E missing project
+Error: start timer: Kimai requires a numeric project ID: ID is required
+[exit 1]
+
+$ jktt start --description jktt E2E bad id --project abc --task 1
+Error: start timer: Kimai requires a numeric project ID: "abc" is not numeric
+[exit 1]
+
+$ jktt tasks --project 999999 --json
+[]
+[exit 0]
+
+$ GTT_API_KEY=invalid-token jktt status
+Error: load current timer: Kimai API returned status 401 Unauthorized
+[exit 1]
+
+$ GTT_SERVER_URL=http://127.0.0.1:9 jktt status
+Error: load current timer: perform request: GET http://127.0.0.1:9/api/timesheets/active: Failed to connect to 127.0.0.1 port 9 after 0 ms: Could not connect to server
+[exit 1]
+
+$ jktt status --json
+{
+  "entries": [
+    {
+      "billable": false,
+      "description": "jktt E2E updated",
+      "id": "26",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-12-01T18:51:00Z",
+        "start": "2026-12-01T18:50:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "jktt E2E updated",
+      "id": "24",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-12-01T18:51:00Z",
+        "start": "2026-12-01T18:50:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-tui E2E updated",
+      "id": "22",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT120S",
+        "end": "2026-10-19T08:20:00Z",
+        "start": "2026-10-19T08:18:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-qt E2E updated",
+      "id": "20",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:17:00Z",
+        "start": "2026-10-19T08:16:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-tui E2E updated",
+      "id": "18",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:02:00Z",
+        "start": "2026-10-19T08:01:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt-qt E2E updated",
+      "id": "16",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T08:00:00Z",
+        "start": "2026-10-19T07:59:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt E2E updated",
+      "id": "14",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T07:59:00Z",
+        "start": "2026-10-19T07:58:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "rtt E2E updated",
+      "id": "12",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T07:53:00Z",
+        "start": "2026-10-19T07:52:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "8",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:43:00Z",
+        "start": "2026-10-19T04:42:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt-qt E2E updated",
+      "id": "5",
+      "projectId": "1",
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT120S",
+        "end": "2026-10-19T04:37:00Z",
+        "start": "2026-10-19T04:35:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "3",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:32:00Z",
+        "start": "2026-10-19T04:31:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    },
+    {
+      "billable": false,
+      "description": "ztt E2E updated",
+      "id": "1",
+      "projectId": "1",
+      "tags": [
+        "client",
+        "review"
+      ],
+      "taskId": "1",
+      "timeInterval": {
+        "duration": "PT60S",
+        "end": "2026-10-19T04:31:00Z",
+        "start": "2026-10-19T04:30:00Z"
+      },
+      "userId": "1",
+      "workspaceId": "default"
+    }
+  ],
+  "projects": [
+    {
+      "clientId": "1",
+      "clientName": "",
+      "color": "",
+      "id": "1",
+      "isArchived": false,
+      "isBillable": true,
+      "name": "E2E Project",
+      "workspaceId": "default"
+    }
+  ],
+  "running": null,
+  "todaySeconds": 120
+}
+[exit 0]
+

@@ -1,0 +1,34 @@
+PASS K01 invalid token is rejected
+PASS K01 configure with an invalid token fails
+PASS K01 failed configure saved no usable session
+PASS K01 discover returns the user and one synthetic scope
+PASS K01 configure saves the discovered scope
+PASS K01 config masks the token
+PASS K02 fixture project is listed
+PASS K02 fixture activity is listed for the project
+PASS K03 no timer is running
+PASS K03 snapshot has no running entry
+PASS K04 start succeeds
+PASS K04 active entry has the supplied metadata
+PASS K05 tags are preserved
+PASS K06 update succeeds
+PASS K06 ID and begin are unchanged; changes persist
+PASS K10 elapsed time advances while running
+PASS K07 stop succeeds
+PASS K07 entry is no longer active and has an end time
+PASS K08 continue starts a new entry
+PASS K08 new entry copies description, project, activity, billable, and tags
+PASS K08 source entry stays completed
+PASS K08 continued entry stops
+PASS K09 delete succeeds
+PASS K09 deleted entry is gone after refresh
+PASS K10 recent entries are newest first
+PASS K10 today total includes the test entries
+PASS K11 stop without an active timer is actionable
+PASS K11 start without project/activity fails
+PASS K11 non-numeric project ID fails
+PASS K11 unknown project ID offers no other project's activities
+PASS K11 invalid token fails
+PASS K11 network failure fails
+PASS K11 snapshot is consistent after errors
+0 failure(s)

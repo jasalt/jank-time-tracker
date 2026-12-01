@@ -1,0 +1,14 @@
+PASS K03 idle with no timer
+PASS K02 the fixture project is offered
+PASS K02 the fixture activity is offered
+PASS K04 Kimai has the form's timesheet
+PASS K04 the window shows it running
+PASS K06 the update persisted
+PASS K07 no timer runs in Kimai
+PASS K07 the stopped entry is listed
+PASS K08 Kimai has a copy running
+PASS K09 the continued entry is gone from Kimai
+PASS K11 starting without a project is refused
+PASS K11 and nothing runs
+PASS K10 the window's today total matches Kimai's
+0 failure(s), 13 passed
