@@ -45,6 +45,14 @@ qt_build() { # qt_build NAMESPACE NAME MODULE-PATH
 }
 
 if [[ $what == gui-dev ]]; then
+  case ${QT_QPA_PLATFORM:-auto} in
+    auto|wayland*)
+      if [[ -z ${WAYLAND_DISPLAY:-} && -z ${WAYLAND_SOCKET:-} && -z ${DISPLAY:-} ]]; then
+        echo 'No display in this shell. Run gui-dev inside a graphical session (use waypipe ssh for Lima).' >&2
+        exit 1
+      fi ;;
+  esac
+  echo 'Starting the fixture window and local nREPL (first JIT startup may take a moment)…' >&2
   mapfile -t flags < <(qt_flags)
   exec "$JANK" "${flags[@]}" -I src -I "$GLIMMER/glimmer-qt/src" -I target/sysinc \
     -L /usr/lib64 -lcurl --module-path "$GLIMMER/glimmer/src:$GLIMMER/glimmer-qt/src:src:test" \

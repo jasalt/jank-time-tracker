@@ -12,8 +12,18 @@
 # target/sysinc holds only the system headers we need: putting /usr/include on
 # the path would shadow the Nix glibc headers jank compiles with.
 
+# A fresh shell may no longer be in the Nix environment used for the last
+# build. The cached lib link identifies that exact installation; use its
+# original wrapper so the normal Nix setup (including linker flags) runs.
+if [[ -z ${JANK:-} ]] && ! command -v jank >/dev/null && [[ -x target/jank-sys/lib/../bin/jank ]]; then
+  JANK=$PWD/target/jank-sys/lib/../bin/jank
+fi
 JANK=${JANK:-jank}
-jank_real=$(readlink -f "$(command -v "$JANK")")
+if ! jank_cmd=$(command -v "$JANK") || [[ ! -x $jank_cmd ]]; then
+  printf 'Cannot find jank executable (%s). Activate your jank environment or set JANK=/path/to/jank.\n' "$JANK" >&2
+  exit 1
+fi
+jank_real=$(readlink -f "$jank_cmd")
 if [[ $jank_real == /nix/store/* ]]; then
   nix_bin=$(dirname "$jank_real")
   sys=$PWD/target/jank-sys

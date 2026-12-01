@@ -66,8 +66,8 @@ this local day, the displayed total omits the older ones.
 
 ## Interactive GUI development
 
-Run `./build.sh gui-dev` in the display session (`QT_QPA_PLATFORM=wayland`
-for Wayland). The fixture window uses the in-memory test provider, not saved
+Run `./build.sh gui-dev` from a graphical terminal. It needs `jank` on `PATH`,
+`JANK=/path/to/jank`, or the cached Nix installation from a previous build. The fixture window uses the in-memory test provider, not saved
 credentials or live services. It starts with two completed entries and a running
 timer. Start, stop, save, continue and delete only change this process's data.
 
@@ -82,8 +82,15 @@ window ends the development process.
 
 ### REPL connection from Lima VM host
 
-In the **VM's Wayland session**, run `QT_QPA_PLATFORM=wayland ./build.sh gui-dev`
-from the project directory. This loads the fixtures and writes the guest nREPL
+From the **host**, open a Wayland-forwarded shell:
+
+```sh
+waypipe --compress lz4 ssh -F "$HOME/.lima/default/ssh.config" lima-default
+```
+
+In **that guest shell**, change to the project directory and run
+`QT_QPA_PLATFORM=wayland ./build.sh gui-dev`. Setting `QT_QPA_PLATFORM` alone
+in a plain SSH shell does not forward a display. The app writes the guest nREPL
 port to `.nrepl-port`. On the **host**, run this from the same shared checkout
 and leave the tunnel open (for the `default` Lima instance):
 
@@ -101,12 +108,6 @@ brepl -h 127.0.0.1 -p 7888 -e '(jktt.gui-dev/reset-fixtures!)'  # then click Ref
 
 No public nREPL listener is needed. Restart the tunnel after relaunching the
 app, since the guest port can change.
-
-Waypipe can be on host to show the graphical window on host Wayland compositor:
-
-```sh
-waypipe --compress lz4 ssh -F /home/user/.lima/default/ssh.config lima-default
-```
 
 ## Architecture
 
