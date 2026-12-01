@@ -1,0 +1,42 @@
+(ns jktt.domain-test
+  (:require [clojure.test :refer [deftest is testing]]
+            [jktt.chrono :as chrono]
+            [jktt.domain :as d]))
+
+(defn- at [text] (chrono/parse-timestamp text))
+
+(deftest provider-defaults-to-clockify
+  (is (= "clockify" (d/provider-name {})))
+  (is (= "clockify" (d/provider-name {:provider ""})))
+  (is (= "kimai" (d/provider-name {:provider "kimai"}))))
+
+(deftest complete-config
+  (is (d/complete? {:api-key "k" :workspace-id "w" :user-id "u"}))
+  (is (not (d/complete? {:api-key "k" :workspace-id "w" :user-id ""})))
+  (is (not (d/complete? {}))))
+
+(deftest running-and-elapsed
+  (let [now (at "2026-01-02T10:00:00Z")
+        running {:start (at "2026-01-02T09:00:00Z")}
+        done {:start (at "2026-01-02T08:00:00Z") :end (at "2026-01-02T08:30:00Z")}]
+    (is (d/running? running))
+    (is (not (d/running? done)))
+    (is (not (d/running? {})))
+    (is (= 3600000 (d/elapsed running now)))
+    (is (= 1800000 (d/elapsed done now)))
+    (is (= 0 (d/elapsed {} now)))
+    (testing "never negative"
+      (is (= 0 (d/elapsed {:start (+ now 1000)} now))))))
+
+(deftest today-total-clips-to-the-local-day
+  (let [zone {:offset 0}
+        now (at "2026-01-02T10:00:00Z")
+        entries [;; crosses midnight: only 01:00 counts
+                 {:start (at "2026-01-01T23:00:00Z") :end (at "2026-01-02T01:00:00Z")}
+                 ;; yesterday: nothing
+                 {:start (at "2026-01-01T10:00:00Z") :end (at "2026-01-01T11:00:00Z")}
+                 ;; running since 09:30: 30 minutes
+                 {:start (at "2026-01-02T09:30:00Z")}
+                 ;; no start: ignored
+                 {:end now}]]
+    (is (= (+ 3600000 1800000) (d/today-total entries now zone)))))

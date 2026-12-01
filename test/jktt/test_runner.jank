@@ -1,0 +1,25 @@
+(ns jktt.test-runner
+  "Entry point for ./run-tests: runs clojure.test over the test namespaces,
+  prints a summary and exits non-zero on any failure."
+  (:require [clojure.test :as t])
+  (:include "cstdlib"))
+
+(def namespaces
+  '[jktt.chrono-test jktt.domain-test])
+
+(defn -main [& selected]
+  (let [namespaces (if (seq selected) (mapv symbol selected) namespaces)
+        ;; A namespace that fails to load registers no tests; count it.
+        load-errors (count (for [ns namespaces
+                                 :let [e (try (require ns) nil
+                                              (catch cpp/jank.runtime.object_ref e (ex-message e))
+                                              (catch cpp/jank.error_ref _ "jank error")
+                                              (catch cpp/std.exception e (str (.what e))))]
+                                 :when e]
+                             (println "ERROR requiring" ns ":" e)))
+        results (apply t/run-tests namespaces)
+        failed (+ (:fail results 0) (:error results 0) load-errors)]
+    (println "----")
+    (println "tests:" (:test results 0)
+             "assertions:" (:pass results 0) "passed /" failed "failed")
+    (when (pos? failed) (cpp/exit 1))))

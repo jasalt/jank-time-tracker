@@ -1,0 +1,61 @@
+(ns jktt.chrono-test
+  (:require [clojure.test :refer [deftest is testing]]
+            [jktt.chrono :as chrono]))
+
+;; 2026-01-02T03:04:05Z
+(def t 1767323045000)
+
+(deftest parses-rfc3339-and-kimai-variants
+  (is (= t (chrono/parse-timestamp "2026-01-02T03:04:05Z")))
+  (is (= (+ t 123) (chrono/parse-timestamp "2026-01-02T03:04:05.123Z")))
+  (is (= t (chrono/parse-timestamp "2026-01-02T05:04:05+02:00")))
+  (is (= t (chrono/parse-timestamp "2026-01-02T05:04:05+0200")))
+  (is (= t (chrono/parse-timestamp "2026-01-01T22:04:05-05:00")))
+  (testing "no offset is UTC"
+    (is (= t (chrono/parse-timestamp "2026-01-02 03:04:05"))))
+  (testing "anything else is nil"
+    (is (nil? (chrono/parse-timestamp "")))
+    (is (nil? (chrono/parse-timestamp nil)))
+    (is (nil? (chrono/parse-timestamp "yesterday")))
+    (is (nil? (chrono/parse-timestamp "2026-13-02T03:04:05Z")))))
+
+(deftest formats-timestamps
+  (is (= "2026-01-02T03:04:05Z" (chrono/format-utc t)))
+  (is (= "2026-01-02T03:04:05.123Z" (chrono/format-utc (+ t 123))))
+  (is (= "2026-01-02T03:04:05Z" (chrono/format-utc-seconds (+ t 123))))
+  (is (= "2026-01-02T05:04:05+02:00" (chrono/format-offset {:offset 7200} t)))
+  (is (= "2026-01-01T22:04:05-05:00" (chrono/format-offset {:offset -18000} t)))
+  (is (= "2026-01-02T03:04:05Z" (chrono/format-offset {:offset 0} t))))
+
+(deftest round-trips
+  (doseq [ms [t (+ t 1) 0 1700000000999]]
+    (is (= ms (chrono/parse-timestamp (chrono/format-utc ms))))))
+
+(deftest day-bounds-in-a-fixed-zone
+  (let [zone {:offset 7200}
+        [start end] (chrono/day-bounds zone t)]
+    ;; 05:04 local on Jan 2: the day began at 2026-01-01T22:00:00Z
+    (is (= (chrono/parse-timestamp "2026-01-01T22:00:00Z") start))
+    (is (= (chrono/parse-timestamp "2026-01-02T22:00:00Z") end))))
+
+(deftest local-day-bounds-are-a-day-apart
+  (let [[start end] (chrono/day-bounds :local t)]
+    (is (<= start t))
+    (is (< t end))
+    (is (<= 82800000 (- end start) 90000000))))
+
+(deftest display-formats
+  (is (= "2026-01-02 05:04" (chrono/format-minutes {:offset 7200} t)))
+  (is (= "Fri Jan 02, 5:04 AM" (chrono/format-friendly {:offset 7200} t)))
+  (is (= "Fri Jan 02, 3:04 PM" (chrono/format-friendly {:offset 43200} t)))
+  (is (= "Fri Jan 02, 12:04 PM" (chrono/format-friendly {:offset 32400} t))))
+
+(deftest clock
+  (is (= "00:00:00" (chrono/format-clock 0)))
+  (is (= "00:00:00" (chrono/format-clock -5000)))
+  (is (= "01:02:03" (chrono/format-clock 3723999)))
+  (is (= "100:00:00" (chrono/format-clock (chrono/seconds->ms 360000)))))
+
+(deftest seconds->ms-is-64-bit
+  ;; jank multiplies two 32-bit integers in 32 bits; this must not.
+  (is (= 1764000000000 (chrono/seconds->ms 1764000000))))

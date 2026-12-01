@@ -1,0 +1,57 @@
+(ns jktt.domain
+  "The provider-neutral time-tracking model, as plain maps.
+
+  A workspace (scope) is a Clockify workspace or the synthetic Kimai instance
+  scope; a task is a Clockify task or Kimai activity; an entry is a Clockify
+  time entry or Kimai timesheet. Tags are Clockify tag IDs or Kimai tag names.
+
+    config   {:provider :server-url :api-key :user-id :workspace-id :workspace-name}
+    entry    {:id :description :project-id :task-id :start :end :duration
+              :workspace-id :user-id :billable :tags}
+    project  {:id :name :client-id :client-name :workspace-id :color :billable :archived}
+    task     {:id :name :project-id :status}
+    input    {:description :project-id :task-id :billable :tags}
+
+  :start and :end are instants in milliseconds (see jktt.chrono), nil when
+  unknown; an entry with a start and no end is running. An input's :tags nil
+  means \"not specified\": a running-entry update keeps the entry's tags."
+  (:require [clojure.string :as str]
+            [jktt.chrono :as chrono]))
+
+(def clockify "clockify")
+(def kimai "kimai")
+
+(defn provider-name
+  "An empty provider is backward compatible and means Clockify."
+  [config]
+  (let [provider (:provider config)]
+    (if (str/blank? provider) clockify provider)))
+
+(defn complete?
+  "Whether `config` has what every use case needs."
+  [config]
+  (every? #(not (str/blank? (get config %))) [:api-key :workspace-id :user-id]))
+
+(defn running? [entry]
+  (and (some? (:start entry)) (nil? (:end entry))))
+
+(defn elapsed
+  "Elapsed milliseconds; a running entry runs until `now`. Never negative."
+  [entry now]
+  (if-let [start (:start entry)]
+    (max 0 (- (or (:end entry) now) start))
+    0))
+
+(defn today-total
+  "Sums entry durations clipped to the local day containing `now`. Running
+  entries count through `now`; an entry crossing midnight only contributes its
+  part inside the day."
+  [entries now zone]
+  (let [[day-start day-end] (chrono/day-bounds zone now)]
+    (reduce (fn [total entry]
+              (if-let [start (:start entry)]
+                (let [from (max start day-start)
+                      to (min (or (:end entry) now) day-end)]
+                  (if (> to from) (+ total (- to from)) total))
+                total))
+            0 entries)))

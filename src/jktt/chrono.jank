@@ -1,0 +1,67 @@
+(ns jktt.chrono
+  "Instants are milliseconds since the Unix epoch, nil when unknown. A zone is
+  :local (TZ and /etc/localtime through libc) or {:offset seconds-east-of-UTC}.
+  The arithmetic is C++ (see native.hpp): jank multiplies small integers with
+  32-bit arithmetic."
+  (:include "jktt/native.hpp"))
+
+(defn now-ms [] (cpp/jktt.now_ms))
+
+(defn seconds->ms [seconds] (cpp/jktt.seconds_to_ms (cpp/cast cpp/long seconds)))
+
+(defn parse-timestamp
+  "The instant of an RFC 3339 (or Kimai) timestamp, or nil for anything else."
+  [text]
+  (when (and (string? text) (seq text))
+    (let [parsed (cpp/jktt.parse_timestamp (cpp/cast cpp/std.string text))]
+      (when (.-ok parsed)
+        (.-ms parsed)))))
+
+(defn format-utc
+  "`2026-01-02T03:04:05Z`, with `.123` when the milliseconds are not zero."
+  [ms]
+  (str (cpp/jktt.format_timestamp (cpp/cast cpp/long ms) 0 true)))
+
+(defn format-utc-seconds
+  "RFC 3339 with seconds precision in UTC, as Clockify expects."
+  [ms]
+  (str (cpp/jktt.format_timestamp (cpp/cast cpp/long ms) 0 false)))
+
+(defn offset-at
+  "Seconds east of UTC in `zone` at `ms`."
+  [zone ms]
+  (if (= :local zone)
+    (cpp/jktt.local_offset (cpp/cast cpp/long ms))
+    (:offset zone)))
+
+(defn format-offset
+  "RFC 3339 with seconds precision and `zone`'s offset at `ms`, as Kimai's
+  `begin` expects."
+  [zone ms]
+  (str (cpp/jktt.format_timestamp (cpp/cast cpp/long ms) (cpp/cast cpp/int (offset-at zone ms)) false)))
+
+(defn- day-start [zone ms days]
+  (if (= :local zone)
+    (cpp/jktt.local_day_start (cpp/cast cpp/long ms) (cpp/cast cpp/int days))
+    (cpp/jktt.fixed_day_start (cpp/cast cpp/long ms) (cpp/cast cpp/int (:offset zone)) (cpp/cast cpp/int days))))
+
+(defn day-bounds
+  "[start end) of the local day containing `ms`. end is the next midnight, so a
+  DST day is 23 or 25 hours long."
+  [zone ms]
+  [(day-start zone ms 0) (day-start zone ms 1)])
+
+(defn format-minutes
+  "`2006-01-02 15:04` in `zone`, as the CLI entry list shows it."
+  [zone ms]
+  (str (cpp/jktt.format_civil (cpp/cast cpp/long ms) (cpp/cast cpp/int (offset-at zone ms)) 0)))
+
+(defn format-friendly
+  "`Mon Jan 02, 3:04 PM` in `zone`, as the desktop entry list shows it."
+  [zone ms]
+  (str (cpp/jktt.format_civil (cpp/cast cpp/long ms) (cpp/cast cpp/int (offset-at zone ms)) 1)))
+
+(defn format-clock
+  "`HH:MM:SS` of a millisecond duration; negative counts as zero."
+  [ms]
+  (str (cpp/jktt.format_clock (cpp/cast cpp/long ms))))
