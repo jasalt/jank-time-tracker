@@ -1,0 +1,176 @@
+(ns jktt.app
+  "Frontend-independent use cases. A service is
+    {:backends (fn [config] backend) :configs store :clock {:now (fn []) :zone}}
+  and every use case takes it first. A backend is a map of functions (see
+  jktt.clockify, jktt.kimai); failures are ex-info, their messages wrapped with
+  the failing step the way gtt wraps Go errors."
+  (:require [clojure.string :as str]
+            [jktt.chrono :as chrono]
+            [jktt.clockify :as clockify]
+            [jktt.domain :as d]
+            [jktt.kimai :as kimai]))
+
+(def default-limit 30)
+
+(defn fail! [message kind & {:as data}]
+  (throw (ex-info message (assoc data :kind kind))))
+
+(defmacro wrap
+  "Evaluate `body`, prefixing the message of an ex-info it throws with `step`."
+  [step & body]
+  `(try ~@body
+        (catch cpp/jank.runtime.object_ref e#
+          (throw (ex-info (str ~step ": " (ex-message e#)) (or (ex-data e#) {}))))))
+
+(defn registry
+  "The backend factory: Clockify or Kimai by the config's provider, over
+  `transport`."
+  [transport & {:keys [zone] :or {zone :local}}]
+  (fn [config]
+    (let [provider (str/lower-case (str/trim (d/provider-name config)))]
+      (cond
+        (= d/clockify provider) (clockify/backend {:api-key (:api-key config) :transport transport})
+        (= d/kimai provider) (kimai/backend {:server-url (:server-url config) :token (:api-key config)
+                                             :transport transport :zone zone})
+        :else (fail! (str "unsupported time-tracking provider \"" provider "\"") :invalid-input)))))
+
+(def local-clock {:now chrono/now-ms :zone :local})
+
+(defn service [backends configs & {:keys [clock] :or {clock local-clock}}]
+  {:backends backends :configs configs :clock clock})
+
+(defn- now [svc] ((get-in svc [:clock :now])))
+
+(defn config [svc] ((get-in svc [:configs :load])))
+
+(defn- normalize [config]
+  (let [trimmed #(str/trim (or (get config %) ""))
+        provider (str/lower-case (trimmed :provider))]
+    (assoc config
+           :provider (if (empty? provider) d/clockify provider)
+           :server-url (str/replace (trimmed :server-url) #"/+$" "")
+           :api-key (trimmed :api-key))))
+
+(defn save-config [svc config]
+  (let [config (-> (normalize config)
+                   (update :user-id #(str/trim (or % "")))
+                   (update :workspace-id #(str/trim (or % "")))
+                   (update :workspace-name #(str/trim (or % ""))))]
+    (when (empty? (:api-key config)) (fail! "API key/token is required" :invalid-input))
+    (when-not (#{d/clockify d/kimai} (:provider config))
+      (fail! (str "unsupported provider \"" (:provider config) "\"") :invalid-input))
+    (when (and (= d/kimai (:provider config)) (empty? (:server-url config)))
+      (fail! "Kimai server URL is required" :invalid-input))
+    ((get-in svc [:configs :save]) config)))
+
+(defn discover
+  "{:user :workspaces} for a config not yet saved."
+  [svc config]
+  (let [config (normalize config)]
+    (when (empty? (:api-key config)) (fail! "API key/token is required" :invalid-input))
+    (let [backend ((:backends svc) config)]
+      {:user (wrap "load current user" ((:current-user backend)))
+       :workspaces (wrap "load workspaces" ((:workspaces backend)))})))
+
+(defn- session
+  "[backend config] for the saved configuration."
+  [svc]
+  (let [config (wrap "load configuration" (config svc))]
+    (when-not (d/complete? config)
+      (fail! "jktt is not configured; run `jktt configure`" :not-configured))
+    [((:backends svc) config) config]))
+
+(defn normalize-limit [limit]
+  (if (and limit (pos? limit)) (min limit 5000) default-limit))
+
+(defn- newest-first [entries]
+  (vec (sort-by #(or (:start %) 0) > entries)))
+
+(defn snapshot
+  "{:running :entries (completed, newest first) :projects :today (ms)}."
+  [svc limit]
+  (let [[b {:keys [workspace-id user-id]}] (session svc)
+        running (wrap "load current timer" ((:current-timer b) workspace-id user-id))
+        entries (wrap "load recent entries" ((:recent-entries b) workspace-id user-id (normalize-limit limit)))
+        projects (wrap "load projects" ((:projects b) workspace-id))
+        completed (newest-first (remove d/running? entries))]
+    {:running running
+     :entries completed
+     :projects (vec projects)
+     :today (d/today-total (cond-> completed running (conj running))
+                           (now svc) (get-in svc [:clock :zone]))}))
+
+(defn entries [svc limit]
+  (let [[b {:keys [workspace-id user-id]}] (session svc)]
+    (newest-first (wrap "load entries" ((:recent-entries b) workspace-id user-id (normalize-limit limit))))))
+
+(defn projects [svc]
+  (let [[b {:keys [workspace-id]}] (session svc)]
+    (wrap "load projects" ((:projects b) workspace-id))))
+
+(defn tasks [svc project-id]
+  (let [project-id (str/trim (or project-id ""))]
+    (when (empty? project-id) (fail! "project ID is required" :invalid-input))
+    (let [[b {:keys [workspace-id]}] (session svc)]
+      (wrap "load tasks" ((:tasks b) workspace-id project-id)))))
+
+(defn- validate! [input]
+  (when (> (count (or (:description input) "")) 3000)
+    (fail! "description must not exceed 3000 characters" :invalid-input))
+  (when (and (seq (:task-id input)) (empty? (:project-id input)))
+    (fail! "a task cannot be selected without a project" :invalid-input)))
+
+(defn- current! [b {:keys [workspace-id user-id]}]
+  (or (wrap "load current timer" ((:current-timer b) workspace-id user-id))
+      (fail! "no timer is currently running" :no-running-timer)))
+
+(defn start [svc input]
+  (validate! input)
+  (let [[b {:keys [workspace-id]}] (session svc)]
+    (wrap "start timer" ((:start-timer b) workspace-id input (now svc)))))
+
+(defn stop [svc]
+  (let [[b {:keys [workspace-id user-id] :as config}] (session svc)
+        current (current! b config)]
+    (wrap "stop timer" ((:stop-timer b) workspace-id user-id current (now svc)))))
+
+(defn update-running
+  "Replace the running entry's fields with `input`; nil :tags keeps its tags."
+  [svc input]
+  (validate! input)
+  (let [[b {:keys [workspace-id] :as config}] (session svc)
+        current (current! b config)
+        input (cond-> input (nil? (:tags input)) (assoc :tags (:tags current)))]
+    (wrap "update running timer"
+          ((:update-running-timer b) workspace-id (:id current) (:start current) input))))
+
+(defn continue-entry
+  "Start a copy of a completed entry, stopping the running one first.
+  {:stopped :started}; if the stop worked but the start failed, the ex-info
+  carries the stopped entry as :stopped."
+  [svc entry-id]
+  (let [entry-id (str/trim (or entry-id ""))]
+    (when (empty? entry-id) (fail! "entry ID is required" :invalid-input))
+    (let [[b {:keys [workspace-id user-id]}] (session svc)
+          source (wrap "load source entry" ((:entry b) workspace-id entry-id))]
+      (when (d/running? source)
+        (fail! "cannot continue an entry that is already running" :entry-is-running))
+      (let [current (wrap "load current timer" ((:current-timer b) workspace-id user-id))
+            stopped (when current
+                      (wrap "stop current timer" ((:stop-timer b) workspace-id user-id current (now svc))))
+            input (select-keys source [:description :project-id :task-id :billable :tags])
+            started (try ((:start-timer b) workspace-id input (now svc))
+                         (catch cpp/jank.runtime.object_ref e
+                           (if stopped
+                             (fail! (str "current timer stopped, but replacement could not be started: "
+                                         (ex-message e))
+                                    :continue :stopped stopped)
+                             (throw (ex-info (str "continue entry: " (ex-message e)) (or (ex-data e) {}))))))]
+        (cond-> {:started started} stopped (assoc :stopped stopped))))))
+
+(defn delete-entry [svc entry-id]
+  (let [entry-id (str/trim (or entry-id ""))]
+    (when (empty? entry-id) (fail! "entry ID is required" :invalid-input))
+    (let [[b {:keys [workspace-id]}] (session svc)]
+      (wrap "delete entry" ((:delete-entry b) workspace-id entry-id))
+      nil)))

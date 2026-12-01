@@ -1,0 +1,65 @@
+(ns jktt.fake-backend
+  "An in-memory provider for tests. State is an atom of
+  {:entries {id entry} :projects [...] :tasks {project-id [...]} :next-id n
+   :failures {operation message}}; an operation listed in :failures throws."
+  (:require [jktt.domain :as d]))
+
+(def config {:provider "clockify" :api-key "secret-key" :user-id "u1"
+             :workspace-id "w1" :workspace-name "Fake"})
+
+(def projects [{:id "p1" :name "Website" :client-name "Acme" :billable true}
+               {:id "p2" :name "Internal" :client-name "" :billable false}])
+
+(def tasks {"p1" [{:id "t1" :name "Design" :project-id "p1"}
+                  {:id "t2" :name "Build" :project-id "p1"}]})
+
+(defn state
+  ([] (state []))
+  ([entries]
+   (atom {:entries (into {} (map (juxt :id identity)) entries)
+          :projects projects :tasks tasks :next-id 100 :failures {}})))
+
+(defn- check! [state operation]
+  (when-let [message (get-in @state [:failures operation])]
+    (throw (ex-info message {:kind :api-status}))))
+
+(defn- running [state]
+  (first (filter d/running? (vals (:entries @state)))))
+
+(defn backend
+  "A backend over `state`, which every call reads and changes."
+  [state]
+  (let [op (fn [operation f] (fn [& args] (check! state operation) (apply f args)))]
+    {:current-user (op :current-user (fn [] {:id "u1" :name "Ann" :email "ann@example.test"}))
+     :workspaces (op :workspaces (fn [] [{:id "w1" :name "Fake"}]))
+     :projects (op :projects (fn [_] (:projects @state)))
+     :tasks (op :tasks (fn [_ project-id] (get-in @state [:tasks project-id] [])))
+     :recent-entries (op :recent-entries (fn [_ _ limit] (vec (take limit (vals (:entries @state))))))
+     :entry (op :entry (fn [_ id] (or (get-in @state [:entries id])
+                                       (throw (ex-info "Fake API returned status 404 Not Found" {})))))
+     :current-timer (op :current-timer (fn [_ _] (running state)))
+     :start-timer (op :start-timer
+                      (fn [ws input start]
+                        (let [id (str "e" (:next-id @state))
+                              entry (merge {:id id :workspace-id ws :user-id "u1" :start start :end nil
+                                            :tags []}
+                                           (select-keys input [:description :project-id :task-id :billable])
+                                           (when (:tags input) {:tags (:tags input)}))]
+                          (swap! state #(-> % (update :next-id inc) (assoc-in [:entries id] entry)))
+                          entry)))
+     :stop-timer (op :stop-timer
+                     (fn [_ _ current end]
+                       (swap! state assoc-in [:entries (:id current) :end] end)
+                       (get-in @state [:entries (:id current)])))
+     :update-running-timer (op :update-running-timer
+                               (fn [_ id start input]
+                                 (swap! state update-in [:entries id] merge
+                                        (select-keys input [:description :project-id :task-id :billable :tags])
+                                        {:start start})
+                                 (get-in @state [:entries id])))
+     :delete-entry (op :delete-entry (fn [_ id] (swap! state update :entries dissoc id) nil))}))
+
+(defn clock
+  "A clock in UTC reading `now`: a fn, or a fixed instant."
+  [now]
+  {:now (if (fn? now) now (constantly now)) :zone {:offset 0}})

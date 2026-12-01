@@ -5,7 +5,7 @@
   (:include "cstdlib"))
 
 (def namespaces
-  '[jktt.chrono-test jktt.domain-test jktt.config-test jktt.http-test jktt.adapter-test])
+  '[jktt.chrono-test jktt.domain-test jktt.config-test jktt.http-test jktt.adapter-test jktt.app-test])
 
 (defn -main [& selected]
   (let [namespaces (if (seq selected) (mapv symbol selected) namespaces)

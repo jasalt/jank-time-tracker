@@ -1,0 +1,94 @@
+(ns jktt.app-test
+  (:require [clojure.test :refer [deftest is testing]]
+            [jktt.app :as app]
+            [jktt.chrono :as chrono]
+            [jktt.config :as config]
+            [jktt.fake-backend :as fake]))
+
+(defn- at [text] (chrono/parse-timestamp text))
+(defn- message [f] (try (f) nil (catch cpp/jank.runtime.object_ref e (ex-message e))))
+
+(def now (at "2026-01-02T10:00:00Z"))
+
+(defn- svc
+  ([state] (svc state fake/config))
+  ([state cfg]
+   (app/service (fn [_] (fake/backend state)) (config/memory-store cfg) :clock (fake/clock now))))
+
+(def done-early {:id "a" :description "early" :project-id "p1" :start (at "2026-01-02T08:00:00Z")
+                 :end (at "2026-01-02T09:00:00Z") :tags ["x"]})
+(def done-late {:id "b" :description "late" :project-id "p1" :task-id "t1" :billable true
+                :start (at "2026-01-02T09:00:00Z") :end (at "2026-01-02T09:30:00Z") :tags ["y"]})
+
+(deftest snapshot
+  (let [state (fake/state [done-early done-late {:id "r" :start (at "2026-01-02T09:45:00Z")}])
+        s (app/snapshot (svc state) 30)]
+    (is (= "r" (:id (:running s))))
+    (is (= ["b" "a"] (mapv :id (:entries s))) "completed only, newest first")
+    (is (= 2 (count (:projects s))))
+    (is (= (+ 3600000 1800000 900000) (:today s)) "running counts through now")))
+
+(deftest not-configured
+  (is (= "jktt is not configured; run `jktt configure`"
+         (message #(app/snapshot (svc (fake/state) {:api-key "k"}) 30)))))
+
+(deftest start-stop-update
+  (let [state (fake/state)
+        s (svc state)]
+    (is (= "a task cannot be selected without a project"
+           (message #(app/start s {:task-id "t1"}))))
+    (is (= "description must not exceed 3000 characters"
+           (message #(app/start s {:description (apply str (repeat 3001 "x"))}))))
+    (is (= "no timer is currently running" (message #(app/stop s))))
+    (let [started (app/start s {:description "work" :project-id "p1" :tags ["k"]})]
+      (is (= now (:start started)))
+      (testing "an update without tags keeps the entry's"
+        (is (= ["k"] (:tags (app/update-running s {:description "more" :project-id "p1"})))))
+      (is (= "more" (:description (:running (app/snapshot s 30)))))
+      (is (= now (:end (app/stop s)))))))
+
+(deftest errors-name-the-step
+  (let [state (fake/state)]
+    (swap! state assoc-in [:failures :projects] "Fake API returned status 500")
+    (is (= "load projects: Fake API returned status 500" (message #(app/snapshot (svc state) 30))))))
+
+(deftest continue
+  (let [state (fake/state [done-late {:id "r" :description "running" :start (at "2026-01-02T09:45:00Z")}])
+        s (svc state)]
+    (is (= "cannot continue an entry that is already running" (message #(app/continue-entry s "r"))))
+    (let [{:keys [stopped started]} (app/continue-entry s "b")]
+      (is (= "r" (:id stopped)))
+      (is (= ["late" "p1" "t1" true ["y"]]
+             ((juxt :description :project-id :task-id :billable :tags) started))))
+    (testing "a failed start after the stop says the timer was stopped"
+      (swap! state assoc-in [:failures :start-timer] "Fake API returned status 400")
+      (let [e (try (app/continue-entry s "b") nil (catch cpp/jank.runtime.object_ref e e))]
+        (is (= "current timer stopped, but replacement could not be started: Fake API returned status 400"
+               (ex-message e)))
+        (is (some? (:stopped (ex-data e))))))))
+
+(deftest delete-and-tasks
+  (let [state (fake/state [done-early])
+        s (svc state)]
+    (is (= "entry ID is required" (message #(app/delete-entry s " "))))
+    (app/delete-entry s "a")
+    (is (empty? (app/entries s 30)))
+    (is (= ["t1" "t2"] (mapv :id (app/tasks s "p1"))))
+    (is (= "project ID is required" (message #(app/tasks s ""))))))
+
+(deftest save-config
+  (let [store (config/memory-store)
+        s (app/service (fn [_] nil) store)]
+    (is (= "API key/token is required" (message #(app/save-config s {:api-key " "}))))
+    (is (= "Kimai server URL is required" (message #(app/save-config s {:provider "Kimai" :api-key "t"}))))
+    (is (= "unsupported provider \"toggl\"" (message #(app/save-config s {:provider "toggl" :api-key "t"}))))
+    (app/save-config s {:provider " KIMAI " :server-url "https://k/ " :api-key " t " :user-id "1"
+                        :workspace-id "default" :workspace-name "K"})
+    (is (= {:provider "kimai" :server-url "https://k" :api-key "t" :user-id "1"
+            :workspace-id "default" :workspace-name "K"}
+           @(:state store)))))
+
+(deftest registry
+  (let [backends (app/registry identity)]
+    (is (fn? (:current-user (backends {:api-key "k"}))) "empty provider is Clockify")
+    (is (= "unsupported time-tracking provider \"toggl\"" (message #(backends {:provider "Toggl"}))))))
