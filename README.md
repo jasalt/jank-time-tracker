@@ -6,7 +6,7 @@ and use the same configuration.
 
 - `jktt`: the command-line client for managing timers and querying entries, projects and tasks.
 - `jktt-qt`: the desktop tracker, a Qt Widgets window built with
-  [glimmer](../jankyard/glimmer) and [glimmer-qt](../jankyard/glimmer-qt).
+  [glimmer](https://github.com/jasalt/jankyard/tree/master/glimmer) and [glimmer-qt](https://github.com/jasalt/jankyard/tree/master/glimmer-qt).
   It has the tracker form (description, project, task/activity, billable),
   the elapsed clock, Start/Stop and Save changes, recent entries with Continue
   and Delete, the Today total, Refresh, and a status line.
@@ -15,7 +15,7 @@ and use the same configuration.
 
 ## Requirements
 
-- A [jankyard](../jankyard) checkout next to this one, for glimmer and
+- A [jankyard](https://github.com/jasalt/jankyard) checkout next to this one, for glimmer and
   glimmer-qt (or set `GLIMMER=/path/to/jankyard`).
 - Either **[devenv](https://devenv.sh)** (recommended) or a manual setup.
   - devenv: a [jank](https://github.com/jank-lang/jank) checkout next to this
