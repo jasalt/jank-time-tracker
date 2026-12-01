@@ -1,8 +1,8 @@
 (ns jktt.qt
   "The desktop tracker, jktt-qt: ztt's Qt view as a glimmer app over
   glimmer-qt. Use cases run on a worker thread and their results come back to
-  the GUI thread through glimmer-qt.core/later!; sequence numbers drop answers
-  a newer request has overtaken."
+  the GUI thread through glimmer-qt.core/later!; only task lookups may overlap,
+  so only they need a sequence number to discard stale answers."
   (:require [clojure.string :as str]
             [glimmer.core :as ui]
             [glimmer.ratom :as r]
@@ -52,7 +52,7 @@
                        :loaded false :busy false :status ""
                        :form empty-form
                        :tasks {:items [] :loading false}
-                       :load-seq 0 :task-seq 0})
+                       :task-seq 0})
         now (r/atom ((get-in svc [:clock :now])))
         zone (get-in svc [:clock :zone])
         input (fn [] (:form @state))
@@ -95,22 +95,18 @@
         load!
         (fn []
           (when-not (:busy @state)
-            (let [sequence (:load-seq (swap! state update :load-seq inc))]
-              (set-busy! "Loading tracker…")
-              (background! #(app/snapshot svc app/default-limit)
-                           (fn [snapshot error]
-                             (when (= sequence (:load-seq @state))
-                               (swap! state assoc :busy false)
-                               (if error
-                                 (set-error! error)
-                                 (do (apply-snapshot! snapshot)
-                                     (swap! state assoc :status "")))))))))
+            (set-busy! "Loading tracker…")
+            (background! #(app/snapshot svc app/default-limit)
+                         (fn [snapshot error]
+                           (swap! state assoc :busy false)
+                           (if error
+                             (set-error! error)
+                             (do (apply-snapshot! snapshot)
+                                 (swap! state assoc :status "")))))))
 
         mutate!
         (fn [status operation]
           (when-not (:busy @state)
-            ;; drops an in-flight load; the mutation loads its own snapshot
-            (swap! state update :load-seq inc)
             (set-busy! status)
             (background! (fn []
                            (let [op-error (failure (operation))

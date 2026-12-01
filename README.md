@@ -63,6 +63,11 @@ Configuration lives in `${XDG_CONFIG_HOME:-~/.config}/gtt/config.json` (mode
 `GTT_WORKSPACE_ID`, `GTT_WORKSPACE_NAME` and, for Clockify, the `CLOCKIFY_*`
 variables override it.
 
+**Known limitation:** In both `jktt status` and the desktop tracker, “Today”
+uses the 30 most recent entries plus the current timer. If more entries overlap
+this local day, the displayed total omits the older ones. Like gtt and ztt,
+jktt does not make a separate date-filtered request for the full day.
+
 ## Architecture
 
 gtt's layering; dependencies point inward:
@@ -82,15 +87,15 @@ jktt.clockify, jktt.kimai, jktt.config, jktt.curl ──→ jktt.domain, jktt.ht
 | `src/jktt/config.jank` | gtt's config file and environment overrides |
 | `src/jktt/cli.jank` | The `jktt` commands |
 | `src/jktt/view_model.jank` | ztt's toolkit-independent view rules: option labels, entry text, enablement, status lines |
-| `src/jktt/qt.jank` | The window. Use cases run in worker futures and answer on the GUI thread; sequence numbers drop overtaken answers |
+| `src/jktt/qt.jank` | The window. Use cases run in worker futures and answer on the GUI thread; loads and mutations are serialized; a sequence number drops stale task lists |
 
 ## Testing
 
-- `./run-tests`: 48 tests, 185 assertions. Time, config, JSON transport
+- `./run-tests`: 51 tests, 198 assertions. Time, config, JSON transport
   (against a local python3 server), Clockify and Kimai contracts (against an
   in-memory transport), use cases and CLI (against an in-memory provider), and
   the view model.
-- `./run-smoke`: 23 assertions through the real window over the in-memory
+- `./run-smoke`: 28 assertions through the real window over the in-memory
   provider: loading, the form, start, save, stop, continue, delete, an error
   and refresh, with screenshots in `target/screenshots`.
 - The latest Kimai run, [`test-results/2026-12-01T18-50-42Z`](test-results/2026-12-01T18-50-42Z/README.md):

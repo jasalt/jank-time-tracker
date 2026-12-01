@@ -110,8 +110,10 @@
         (fn [] (a/screenshot! "target/screenshots/error.png"))
 
         (fn [] (swap! state update :failures dissoc :start-timer))
-        (fn [] (a/click! "refresh"))
-        (wait "a refresh" (status-is ""))]
+        ;; Click in the same event turn, before the busy render disables Start.
+        (fn [] (a/click! "refresh") (a/click! "start-stop"))
+        (wait "a refresh" (status-is ""))
+        (fn [] (check "load excluded the mutation" nil (running state)))]
        0)))
   (let [{:keys [pass fail]} @results]
     (println "----")
