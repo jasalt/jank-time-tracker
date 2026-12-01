@@ -94,6 +94,16 @@
          (:out (run (env []) "config"))))
   (is (= "******-key" (get (json/read-str (:out (run (env []) "config" "--json"))) "apiKey"))))
 
+(deftest credentials-belong-to-the-configured-target
+  (let [e (env [] (assoc fake/config :provider "kimai" :server-url "https://old"))]
+    (doseq [cmd ["discover" "configure"]
+            [flag value] [["--server-url" "https://new"] ["--provider" "clockify"]]]
+      (is (= "Error: --api-key is required when changing provider or server\n"
+             (:err (run e cmd flag value)))))
+    (is (zero? (:exit (run e "discover" "--server-url" "https://old/"))))
+    (is (zero? (:exit (run e "configure" "--server-url" "https://new" "--api-key" "fresh"))))
+    (is (= "fresh" (:api-key @(:state (:store e)))))))
+
 (deftest configure-discovers
   (let [e (env [] {})]
     (is (= "Error: --api-key is required for initial configuration\n" (:err (run e "configure"))))

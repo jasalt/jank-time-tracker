@@ -178,15 +178,24 @@ Configuration is shared with gtt: ${XDG_CONFIG_HOME:-~/.config}/gtt/config.json
    ["workspace" {:type :string :doc "workspace/scope ID"}]
    ["workspace-name" {:type :string :doc "workspace/scope name"}]])
 
+(defn- target-changed? [c f]
+  (let [provider #(str/lower-case (str/trim %))
+        server #(str/replace (str/trim (or % "")) #"/+$" "")]
+    (or (and (seq (get f "provider"))
+             (not= (provider (get f "provider")) (provider (d/provider-name c))))
+        (and (seq (get f "server-url"))
+             (not= (server (get f "server-url")) (server (:server-url c)))))))
+
+(defn- check-credentials! [c f]
+  (when (and (target-changed? c f) (str/blank? (get f "api-key")))
+    (fail! "--api-key is required when changing provider or server")))
+
 (defn- configure [svc args]
   (let [f (:values (parse-flags "configure" configure-flags args))
         given #(let [v (get f %)] (when (seq v) v))
         c (app/config svc)
-        trim-slash #(str/replace (or % "") #"/+$" "")
-        changed? (or (and (given "provider")
-                          (not= (str/lower-case (given "provider")) (str/lower-case (d/provider-name c))))
-                     (and (given "server-url")
-                          (not= (trim-slash (given "server-url")) (trim-slash (:server-url c)))))
+        _ (check-credentials! c f)
+        changed? (target-changed? c f)
         c (cond-> c
             changed? (assoc :user-id "" :workspace-id "" :workspace-name "")
             (given "provider") (assoc :provider (given "provider"))
@@ -212,7 +221,9 @@ Configuration is shared with gtt: ${XDG_CONFIG_HOME:-~/.config}/gtt/config.json
 
 (defn- discover [svc args json?]
   (let [f (:values (parse-flags "discover" discover-flags args))
-        c (cond-> (app/config svc)
+        c (app/config svc)
+        _ (check-credentials! c f)
+        c (cond-> c
             (seq (get f "provider")) (assoc :provider (get f "provider"))
             (seq (get f "server-url")) (assoc :server-url (get f "server-url"))
             (seq (get f "api-key")) (assoc :api-key (get f "api-key")))
