@@ -11,7 +11,7 @@ and use the same configuration.
   the elapsed clock, Start/Stop and Save changes, recent entries with Continue
   and Delete, the Today total, Refresh, and a status line.
 
-![jktt-qt with a continued Kimai timer](test-results/2026-12-01T18-50-42Z/jktt-qt-continued.png)
+[Screencast_20261201_225920.webm](https://github.com/user-attachments/assets/01078ec3-cb5f-43c4-a9ab-fc90985ad876)
 
 ## Requirements
 
