@@ -1,0 +1,109 @@
+(ns jktt.qt-smoke-test
+  "Drives the real jktt-qt window over the in-memory fake backend: typing,
+  choosing, clicking and reading go through Qt. Headless with
+  QT_QPA_PLATFORM=offscreen. Build and run with ./run-smoke."
+  (:require [clojure.string :as str]
+            [glimmer-qt.automation :as a]
+            [glimmer-qt.core :as qt]
+            [jktt.app :as app]
+            [jktt.chrono :as chrono]
+            [jktt.config :as config]
+            [jktt.fake-backend :as fake]
+            [jktt.qt :as tracker])
+  (:include "cstdlib"))
+
+(defonce results (atom {:pass 0 :fail 0}))
+
+(defn- check [label expected actual]
+  (if (= expected actual)
+    (do (swap! results update :pass inc) (println "  ok  " label))
+    (do (swap! results update :fail inc)
+        (println "  FAIL" label "\n       expected:" (pr-str expected) "\n         actual:" (pr-str actual)))))
+
+;; A step is a fn run once, or [:wait label pred]: pred is polled every 20 ms
+;; until true, failing after 5 s. Use cases run on a worker thread, so a
+;; mutation's effect arrives some loop iterations after its click.
+(defn- wait [label pred] [:wait label pred])
+
+(defn- run-steps! [steps attempt]
+  (if-let [[step & more] (seq steps)]
+    (qt/later! 20 (fn []
+                    (if (vector? step)
+                      (let [[_ label pred] step]
+                        (cond (pred) (do (check (str "waited for " label) true true) (run-steps! more 0))
+                              (< attempt 250) (run-steps! steps (inc attempt))
+                              :else (do (check (str "waited for " label) true false) (run-steps! more 0))))
+                      (do (step) (run-steps! more 0)))))
+    (qt/later! qt/quit!)))
+
+(defn- at [text] (chrono/parse-timestamp text))
+
+(def early {:id "a" :description "early" :project-id "p1" :task-id "t1"
+            :start (at "2026-01-02T08:00:00Z") :end (at "2026-01-02T09:00:00Z") :tags []})
+(def late {:id "b" :description "late" :project-id "p2"
+           :start (at "2026-01-02T09:00:00Z") :end (at "2026-01-02T09:30:00Z") :tags []})
+
+(defn- status-is [text] #(= text (a/text "status")))
+(defn- running [state] (first (filter #(nil? (:end %)) (vals (:entries @state)))))
+
+(defn -main [& _]
+  (let [state (fake/state [early late])
+        svc (app/service (fn [_] (fake/backend state)) (config/memory-store fake/config)
+                         :clock (fake/clock chrono/now-ms))]
+    (println "tracker")
+    (tracker/run-tracker
+     svc :auto-quit-ms 60000
+     :on-ready
+     #(run-steps!
+       [(wait "the first snapshot" (fn [] (a/exists? "continue-a")))
+        (fn [] (check "entries shown" ["late" "early"] [(a/text "title-b") (a/text "title-a")]))
+        (fn [] (check "idle" ["Start" "00:00:00" ""] [(a/text "start-stop") (a/text "elapsed") (a/text "status")]))
+        (fn [] (check "projects offered" "No project" (a/text "project")))
+
+        (fn [] (a/type! "description" "GUI work"))
+        (fn [] (a/choose! "project" 1))
+        (wait "the project's tasks" (fn [] (= "No task" (a/text "task"))))
+        (fn [] (a/choose! "task" 2))
+        (fn [] (check "a task chosen" "Build" (a/text "task")))
+        (fn [] (a/click! "start-stop"))
+        (wait "the start" (status-is "Starting timer complete."))
+        (fn [] (check "running" "Stop" (a/text "start-stop")))
+        (fn [] (check "the started entry has the form's values, billable from the project"
+                      ["GUI work" "p1" "t2" true]
+                      ((juxt :description :project-id :task-id :billable) (running state))))
+
+        (fn [] (a/type! "description" "GUI work, revised"))
+        (fn [] (a/click! "save"))
+        (wait "the save" (status-is "Saving timer complete."))
+        (fn [] (check "saved" "GUI work, revised" (:description (running state))))
+
+        (fn [] (a/click! "start-stop"))
+        (wait "the stop" (status-is "Stopping timer complete."))
+        (fn [] (check "stopped, form cleared" ["Start" "" nil] [(a/text "start-stop") (a/text "description") (running state)]))
+
+        (fn [] (a/click! "continue-a"))
+        (wait "the continue" (status-is "Continuing entry complete."))
+        (fn [] (check "continued from the entry" ["early" "p1" "t1"]
+                      ((juxt :description :project-id :task-id) (running state))))
+        (fn [] (check "the form shows it" "early" (a/text "description")))
+        (wait "its task" (fn [] (= "Design" (a/text "task"))))
+
+        (fn [] (a/click! "delete-b"))
+        (wait "the delete" (status-is "Deleting entry complete."))
+        (fn [] (check "deleted" [false nil] [(a/exists? "continue-b") (get-in @state [:entries "b"])]))
+
+        (fn [] (a/click! "start-stop"))
+        (wait "another stop" (status-is "Stopping timer complete."))
+        (fn [] (swap! state assoc-in [:failures :start-timer] "Fake API returned status 400"))
+        (fn [] (a/click! "start-stop"))
+        (wait "an error" (status-is "Error: start timer: Fake API returned status 400"))
+        (fn [] (check "still idle" "Start" (a/text "start-stop")))
+
+        (fn [] (swap! state update :failures dissoc :start-timer))
+        (fn [] (a/click! "refresh"))
+        (wait "a refresh" (status-is ""))]
+       0)))
+  (let [{:keys [pass fail]} @results]
+    (println "----")
+    (println "assertions:" pass "passed /" fail "failed")
+    (cpp/exit (if (pos? fail) 1 0))))

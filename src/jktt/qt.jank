@@ -1,0 +1,257 @@
+(ns jktt.qt
+  "The desktop tracker, jktt-qt: ztt's Qt view as a glimmer app over
+  glimmer-qt. Use cases run on a worker thread and their results come back to
+  the GUI thread through glimmer-qt.core/later!; sequence numbers drop answers
+  a newer request has overtaken."
+  (:require [clojure.string :as str]
+            [glimmer.core :as ui]
+            [glimmer.ratom :as r]
+            [glimmer-qt.core :as qt]
+            [jktt.app :as app]
+            [jktt.chrono :as chrono]
+            [jktt.config :as config]
+            [jktt.curl :as curl]
+            [jktt.domain :as d]
+            [jktt.view-model :as vm])
+  (:include "jktt/native.hpp"))
+
+(def window-title "Jank Time Tracker")
+
+(def ^:private muted "#6b7480")
+
+(defn- card-style [id]
+  (str "#" id " { background: palette(base); border: 1px solid palette(mid); border-radius: 8px; }"))
+
+(defmacro ^:private failure
+  "Evaluate `body`: nil, or the message of whatever it threw."
+  [& body]
+  `(try ~@body nil
+        (catch cpp/jank.runtime.object_ref e# (or (ex-message e#) (pr-str e#)))
+        (catch cpp/jank.error_ref e# (str (.-message (cpp/* e#))))
+        (catch cpp/std.exception e# (str (.what e#)))))
+
+(defn- background!
+  "Run (work) on a worker thread, then (deliver value error) on the GUI thread:
+  its value, or nil and the message of what it threw. Nothing may escape a
+  jank future: that ends the process."
+  [work deliver]
+  (future
+    (let [value (volatile! nil)
+          error (failure (vreset! value (work)))]
+      ;; later! throws once the window has closed; the answer is then unwanted
+      (failure (qt/later! #(deliver @value error))))))
+
+(def ^:private empty-form {:description "" :project-id "" :task-id "" :billable false})
+
+(defn tracker
+  "The tracker over the service `svc`: {:root component :start! fn :state atom}.
+  :start! loads the first snapshot and starts the clock; call it on the GUI
+  thread once the window shows."
+  [svc]
+  (let [state (r/atom {:snapshot {:running nil :entries [] :projects [] :today 0}
+                       :loaded false :busy false :status ""
+                       :form empty-form
+                       :tasks {:items [] :loading false}
+                       :load-seq 0 :task-seq 0})
+        now (r/atom ((get-in svc [:clock :now])))
+        zone (get-in svc [:clock :zone])
+        input (fn [] (assoc (:form @state) :tags nil))
+
+        set-busy! (fn [message] (swap! state assoc :busy true :status message))
+        set-error! (fn [message] (swap! state assoc :status (vm/error-status message)))
+
+        reset-tasks! (fn []
+                       (swap! state #(-> % (update :task-seq inc)
+                                         (assoc :tasks {:items [] :loading false})
+                                         (assoc-in [:form :task-id] ""))))
+
+        load-tasks!
+        (fn [project-id selected-task-id]
+          (let [sequence (:task-seq (swap! state update :task-seq inc))]
+            (swap! state assoc :tasks {:items [] :loading true})
+            (background! #(app/tasks svc project-id)
+                         (fn [tasks error]
+                           (when (and (= sequence (:task-seq @state))
+                                      (= project-id (get-in @state [:form :project-id])))
+                             (if error
+                               (do (set-error! error) (reset-tasks!))
+                               (let [options (vm/task-options tasks)
+                                     selected (:id (nth options (vm/index-of options selected-task-id)))]
+                                 (swap! state #(-> %
+                                                   (assoc :tasks {:items tasks :loading false})
+                                                   (assoc-in [:form :task-id] selected))))))))))
+
+        apply-snapshot!
+        (fn [snapshot]
+          (let [was-running (some? (get-in @state [:snapshot :running]))
+                running (:running snapshot)]
+            (swap! state assoc :snapshot snapshot :loaded true)
+            (reset! now ((get-in svc [:clock :now])))
+            (cond
+              running
+              (do (swap! state assoc :form (select-keys running [:description :project-id :task-id :billable]))
+                  (if (seq (:project-id running))
+                    (load-tasks! (:project-id running) (:task-id running))
+                    (reset-tasks!)))
+              was-running
+              (do (swap! state assoc :form empty-form)
+                  (reset-tasks!)))))
+
+        load!
+        (fn []
+          (when-not (:busy @state)
+            (let [sequence (:load-seq (swap! state update :load-seq inc))]
+              (set-busy! "Loading tracker…")
+              (background! #(app/snapshot svc app/default-limit)
+                           (fn [snapshot error]
+                             (when (= sequence (:load-seq @state))
+                               (swap! state assoc :busy false)
+                               (if error
+                                 (set-error! error)
+                                 (do (apply-snapshot! snapshot)
+                                     (swap! state assoc :status "")))))))))
+
+        mutate!
+        (fn [status operation]
+          (when-not (:busy @state)
+            ;; drops an in-flight load; the mutation loads its own snapshot
+            (swap! state update :load-seq inc)
+            (set-busy! status)
+            (background! (fn []
+                           (let [op-error (failure (operation))
+                                 snapshot (volatile! nil)
+                                 snapshot-error (failure (vreset! snapshot (app/snapshot svc app/default-limit)))]
+                             {:op-error op-error :snapshot @snapshot :snapshot-error snapshot-error}))
+                         (fn [{:keys [op-error snapshot snapshot-error]} error]
+                           (swap! state assoc :busy false)
+                           (when snapshot (apply-snapshot! snapshot))
+                           (cond
+                             error (set-error! error)
+                             op-error (set-error! op-error)
+                             (nil? snapshot) (set-error! snapshot-error)
+                             :else (swap! state assoc :status (vm/completed-status status)))))))
+
+        toggle! (fn []
+                  (if (get-in @state [:snapshot :running])
+                    (mutate! "Stopping timer…" #(app/stop svc))
+                    (let [form (input)] (mutate! "Starting timer…" #(app/start svc form)))))
+        save! (fn []
+                (when (get-in @state [:snapshot :running])
+                  (let [form (input)] (mutate! "Saving timer…" #(app/update-running svc form)))))
+
+        project-selected!
+        (fn [index]
+          (let [options (vm/project-options (get-in @state [:snapshot :projects]))]
+            (when (< index (count options))
+              (let [id (:id (nth options index))]
+                (if (empty? id)
+                  (do (swap! state update :form assoc :project-id "" :billable false)
+                      (reset-tasks!))
+                  (let [project (first (filter #(= id (:id %)) (get-in @state [:snapshot :projects])))]
+                    (swap! state update :form assoc :project-id id :task-id ""
+                           :billable (boolean (:billable project)))
+                    (load-tasks! id "")))))))
+
+        task-selected!
+        (fn [index]
+          (let [options (vm/task-options (get-in @state [:tasks :items]))]
+            (when (< index (count options))
+              (swap! state assoc-in [:form :task-id] (:id (nth options index))))))
+
+        entry-row
+        (fn [entry projects controls now]
+          (let [id (:id entry)
+                card (str "entry-" id)]
+            [:vbox {:id card :style (card-style card) :padding 10 :spacing 2}
+             [:label {:id (str "title-" id) :label (vm/entry-title entry) :font-weight 600}]
+             [:label {:label (vm/entry-context projects entry) :color muted}]
+             [:hbox {:spacing 8}
+              [:label {:label (vm/entry-metadata entry now zone) :hexpand true}]
+              [:button {:id (str "continue-" id) :label "Continue"
+                        :sensitive (:entry-actions-enabled controls)
+                        :on-click #(mutate! "Continuing entry…" (fn [] (app/continue-entry svc id)))}]
+              [:button {:id (str "delete-" id) :label "Delete"
+                        :sensitive (:entry-actions-enabled controls)
+                        :on-click #(mutate! "Deleting entry…" (fn [] (app/delete-entry svc id)))}]]]))
+
+        root
+        (fn []
+          (let [{:keys [snapshot busy status form tasks loaded]} @state
+                {:keys [running entries projects]} snapshot
+                now @now
+                controls (vm/controls (some? running) busy (seq (:project-id form)))
+                project-options (vm/project-options projects)
+                task-options (vm/task-options (:items tasks))
+                today (d/today-total (cond-> entries running (conj running)) now zone)]
+            [:vbox {:padding 12 :spacing 10}
+             [:vbox {:id "tracker" :style (card-style "tracker") :padding 14 :spacing 8}
+              [:label {:label "Tracker" :font-size 16 :font-weight 600}]
+              [:hbox {:spacing 16}
+               [:vbox {:spacing 6 :hexpand true}
+                [:label {:label "What are you working on?" :font-weight 600}]
+                [:entry {:id "description" :text (:description form)
+                         :placeholder "What are you working on?"
+                         :sensitive (:inputs-enabled controls)
+                         :on-change #(swap! state assoc-in [:form :description] %)
+                         :on-activate toggle!}]
+                [:hbox {:spacing 8}
+                 [:vbox {:spacing 2 :hexpand true}
+                  [:label {:label "Project"}]
+                  [:combo {:id "project" :items (mapv :label project-options)
+                           :selected (vm/index-of project-options (:project-id form))
+                           :sensitive (:inputs-enabled controls)
+                           :on-select project-selected!}]]
+                 [:vbox {:spacing 2 :hexpand true}
+                  [:label {:label "Task / activity"}]
+                  (if (:loading tasks)
+                    [:combo {:id "task" :items [vm/loading-tasks] :selected 0 :sensitive false}]
+                    [:combo {:id "task" :items (mapv :label task-options)
+                             :selected (vm/index-of task-options (:task-id form))
+                             :sensitive (:task-enabled controls)
+                             :on-select task-selected!}])]]
+                [:check {:id "billable" :label "Billable" :checked (:billable form)
+                         :sensitive (:inputs-enabled controls)
+                         :on-toggle #(swap! state assoc-in [:form :billable] %)}]]
+               [:vbox {:spacing 8}
+                [:label {:id "elapsed" :label (chrono/format-clock (if running (d/elapsed running now) 0))
+                         :font-size 30 :font-weight 600}]
+                [:hbox {:spacing 8}
+                 [:button {:id "start-stop" :label (if (:primary-is-stop controls) "Stop" "Start")
+                           :highlighted true :sensitive (:primary-enabled controls)
+                           :on-click toggle!}]
+                 [:button {:id "save" :label "Save changes" :sensitive (:save-enabled controls)
+                           :on-click save!}]]
+                [:spacer {}]]]]
+             [:hbox {:spacing 8}
+              [:label {:label "Recent entries" :font-weight 600 :hexpand true}]
+              [:label {:id "today" :label (str "Today: " (chrono/format-clock today))}]
+              [:button {:id "refresh" :label "Refresh" :sensitive (:refresh-enabled controls)
+                        :on-click load!}]]
+             [:scroll {:id "entries" :spacing 8 :vexpand true}
+              (if (seq entries)
+                (for [entry entries]
+                  ^{:key (:id entry)} [entry-row entry projects controls now])
+                [:label {:id "placeholder" :color muted
+                         :label (if (and busy (not loaded)) "Loading…" "No recent entries.")}])]
+             [:label {:id "status" :label status :wrap true}]]))
+
+        tick! (fn tick! []
+                (reset! now ((get-in svc [:clock :now])))
+                (qt/later! 1000 tick!))]
+    {:root root
+     :state state
+     :start! (fn [] (load!) (tick!))}))
+
+(defn run-tracker
+  "Open the tracker window over `svc` and run until it closes. `opts` go to
+  glimmer.core/run; an :on-ready runs after the first load starts."
+  [svc & {:as opts}]
+  (let [{:keys [root start!]} (tracker svc)
+        on-ready (:on-ready opts)]
+    (apply ui/run root (mapcat identity (merge {:title window-title :width 850 :height 720}
+                                               opts
+                                               {:on-ready #(do (start!) (when on-ready (on-ready)))})))))
+
+(defn -main [& _]
+  (run-tracker (app/service (app/registry curl/send!) (config/default-store)))
+  (cpp/exit 0))
