@@ -43,6 +43,82 @@
 
 (def ^:private empty-form {:description "" :project-id "" :task-id "" :billable false})
 
+(defn- entry-row [entry projects controls now zone {:keys [continue! delete!]}]
+  (let [id (:id entry)
+        card (str "entry-" id)]
+    [:vbox {:id card :style (card-style card) :padding 10 :spacing 2}
+     [:label {:id (str "title-" id) :label (vm/entry-title entry) :font-weight 600}]
+     [:label {:label (vm/entry-context projects entry) :color muted}]
+     [:hbox {:spacing 8}
+      [:label {:label (vm/entry-metadata entry now zone) :hexpand true}]
+      [:button {:id (str "continue-" id) :label "Continue"
+                :sensitive (:entry-actions-enabled controls)
+                :on-click #(continue! id)}]
+      [:button {:id (str "delete-" id) :label "Delete"
+                :sensitive (:entry-actions-enabled controls)
+                :on-click #(delete! id)}]]]))
+
+(defn tracker-view
+  "Render the current tracker state. Redefine this function and call ui/reload!
+  to update a running window without rebuilding its controller or clock."
+  [{:keys [snapshot busy status form tasks loaded]} now zone
+   {:keys [load! toggle! save! project-selected! task-selected! description! billable!] :as actions}]
+  (let [{:keys [running entries projects]} snapshot
+        controls (vm/controls (some? running) busy (seq (:project-id form)))
+        project-options (vm/project-options projects)
+        task-options (vm/task-options (:items tasks) (:task-id form))
+        today (d/today-total (cond-> entries running (conj running)) now zone)]
+    [:vbox {:padding 12 :spacing 10}
+     [:vbox {:id "tracker" :style (card-style "tracker") :padding 14 :spacing 8}
+      [:label {:label "Tracker" :font-size 16 :font-weight 600}]
+      [:hbox {:spacing 16}
+       [:vbox {:spacing 6 :hexpand true}
+        [:label {:label "What are you working on?" :font-weight 600}]
+        [:entry {:id "description" :text (:description form)
+                 :placeholder "What are you working on?"
+                 :sensitive (:inputs-enabled controls)
+                 :on-change description!
+                 :on-activate toggle!}]
+        [:hbox {:spacing 8}
+         [:vbox {:spacing 2 :hexpand true}
+          [:label {:label "Project"}]
+          [:combo {:id "project" :items (mapv :label project-options)
+                   :selected (vm/index-of project-options (:project-id form))
+                   :sensitive (:inputs-enabled controls)
+                   :on-select project-selected!}]]
+         [:vbox {:spacing 2 :hexpand true}
+          [:label {:label "Task / activity"}]
+          (if (:loading tasks)
+            [:combo {:id "task" :items [vm/loading-tasks] :selected 0 :sensitive false}]
+            [:combo {:id "task" :items (mapv :label task-options)
+                     :selected (vm/index-of task-options (:task-id form))
+                     :sensitive (:task-enabled controls)
+                     :on-select task-selected!}])]]
+        [:check {:id "billable" :label "Billable" :checked (:billable form)
+                 :sensitive (:inputs-enabled controls)
+                 :on-toggle billable!}]]
+       [:vbox {:spacing 8}
+        [:label {:id "elapsed" :label (chrono/format-clock (if running (d/elapsed running now) 0))
+                 :font-size 30 :font-weight 600}]
+        [:hbox {:spacing 8}
+         [:button {:id "start-stop" :label (if (:primary-is-stop controls) "Stop" "Start")
+                   :highlighted true :sensitive (:primary-enabled controls)
+                   :on-click toggle!}]
+         [:button {:id "save" :label "Save changes" :sensitive (:save-enabled controls)
+                   :on-click save!}]]]]]
+     [:hbox {:spacing 8}
+      [:label {:label "Recent entries" :font-weight 600 :hexpand true}]
+      [:label {:id "today" :label (str "Today: " (chrono/format-clock today))}]
+      [:button {:id "refresh" :label "Refresh" :sensitive (:refresh-enabled controls)
+                :on-click load!}]]
+     [:scroll {:id "entries" :spacing 8 :vexpand true}
+      (if (seq entries)
+        (for [entry entries]
+          ^{:key (:id entry)} [entry-row entry projects controls now zone actions])
+        [:label {:id "placeholder" :color muted
+                 :label (if (and busy (not loaded)) "Loading…" "No recent entries.")}])]
+     [:label {:id "status" :label status :wrap true}]]))
+
 (defn tracker
   "The tracker over the service `svc`: {:root component :start! fn :state atom}.
   :start! loads the first snapshot and starts the clock; call it on the GUI
@@ -149,86 +225,16 @@
             (when (< index (count options))
               (swap! state assoc-in [:form :task-id] (:id (nth options index))))))
 
-        entry-row
-        (fn [entry projects controls now]
-          (let [id (:id entry)
-                card (str "entry-" id)]
-            [:vbox {:id card :style (card-style card) :padding 10 :spacing 2}
-             [:label {:id (str "title-" id) :label (vm/entry-title entry) :font-weight 600}]
-             [:label {:label (vm/entry-context projects entry) :color muted}]
-             [:hbox {:spacing 8}
-              [:label {:label (vm/entry-metadata entry now zone) :hexpand true}]
-              [:button {:id (str "continue-" id) :label "Continue"
-                        :sensitive (:entry-actions-enabled controls)
-                        :on-click #(mutate! "Continuing entry…" (fn [] (app/continue-entry svc id)))}]
-              [:button {:id (str "delete-" id) :label "Delete"
-                        :sensitive (:entry-actions-enabled controls)
-                        :on-click #(mutate! "Deleting entry…" (fn [] (app/delete-entry svc id)))}]]]))
-
-        root
-        (fn []
-          (let [{:keys [snapshot busy status form tasks loaded]} @state
-                {:keys [running entries projects]} snapshot
-                now @now
-                controls (vm/controls (some? running) busy (seq (:project-id form)))
-                project-options (vm/project-options projects)
-                task-options (vm/task-options (:items tasks) (:task-id form))
-                today (d/today-total (cond-> entries running (conj running)) now zone)]
-            [:vbox {:padding 12 :spacing 10}
-             [:vbox {:id "tracker" :style (card-style "tracker") :padding 14 :spacing 8}
-              [:label {:label "Tracker" :font-size 16 :font-weight 600}]
-              [:hbox {:spacing 16}
-               [:vbox {:spacing 6 :hexpand true}
-                [:label {:label "What are you working on?" :font-weight 600}]
-                [:entry {:id "description" :text (:description form)
-                         :placeholder "What are you working on?"
-                         :sensitive (:inputs-enabled controls)
-                         :on-change #(swap! state assoc-in [:form :description] %)
-                         :on-activate toggle!}]
-                [:hbox {:spacing 8}
-                 [:vbox {:spacing 2 :hexpand true}
-                  [:label {:label "Project"}]
-                  [:combo {:id "project" :items (mapv :label project-options)
-                           :selected (vm/index-of project-options (:project-id form))
-                           :sensitive (:inputs-enabled controls)
-                           :on-select project-selected!}]]
-                 [:vbox {:spacing 2 :hexpand true}
-                  [:label {:label "Task / activity"}]
-                  (if (:loading tasks)
-                    [:combo {:id "task" :items [vm/loading-tasks] :selected 0 :sensitive false}]
-                    [:combo {:id "task" :items (mapv :label task-options)
-                             :selected (vm/index-of task-options (:task-id form))
-                             :sensitive (:task-enabled controls)
-                             :on-select task-selected!}])]]
-                [:check {:id "billable" :label "Billable" :checked (:billable form)
-                         :sensitive (:inputs-enabled controls)
-                         :on-toggle #(swap! state assoc-in [:form :billable] %)}]]
-               [:vbox {:spacing 8}
-                [:label {:id "elapsed" :label (chrono/format-clock (if running (d/elapsed running now) 0))
-                         :font-size 30 :font-weight 600}]
-                [:hbox {:spacing 8}
-                 [:button {:id "start-stop" :label (if (:primary-is-stop controls) "Stop" "Start")
-                           :highlighted true :sensitive (:primary-enabled controls)
-                           :on-click toggle!}]
-                 [:button {:id "save" :label "Save changes" :sensitive (:save-enabled controls)
-                           :on-click save!}]]]]]
-             [:hbox {:spacing 8}
-              [:label {:label "Recent entries" :font-weight 600 :hexpand true}]
-              [:label {:id "today" :label (str "Today: " (chrono/format-clock today))}]
-              [:button {:id "refresh" :label "Refresh" :sensitive (:refresh-enabled controls)
-                        :on-click load!}]]
-             [:scroll {:id "entries" :spacing 8 :vexpand true}
-              (if (seq entries)
-                (for [entry entries]
-                  ^{:key (:id entry)} [entry-row entry projects controls now])
-                [:label {:id "placeholder" :color muted
-                         :label (if (and busy (not loaded)) "Loading…" "No recent entries.")}])]
-             [:label {:id "status" :label status :wrap true}]]))
-
+        actions {:load! load! :toggle! toggle! :save! save!
+                 :project-selected! project-selected! :task-selected! task-selected!
+                 :description! #(swap! state assoc-in [:form :description] %)
+                 :billable! #(swap! state assoc-in [:form :billable] %)
+                 :continue! (fn [id] (mutate! "Continuing entry…" #(app/continue-entry svc id)))
+                 :delete! (fn [id] (mutate! "Deleting entry…" #(app/delete-entry svc id)))}
         tick! (fn tick! []
                 (reset! now ((get-in svc [:clock :now])))
                 (qt/later! 1000 tick!))]
-    {:root root
+    {:root (fn [] (tracker-view @state @now zone actions))
      :state state
      :start! (fn [] (load!) (tick!))}))
 

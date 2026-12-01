@@ -74,7 +74,11 @@ timer. Start, stop, save, continue and delete only change this process's data.
 From this directory, `brepl -e '(keys (:entries @jktt.gui-dev/state))'`
 inspects the fixture over localhost nREPL (`.nrepl-port`). To restore the sample
 data, run `brepl -e '(jktt.gui-dev/reset-fixtures!)'` and click **Refresh**.
-Closing the window ends the development process.
+To edit the layout live, re-evaluate the `jktt.qt/tracker-view` definition in
+`src/jktt/qt.jank`, then evaluate `(glimmer.core/reload!)` in the fixture REPL.
+The existing root calls the new view with the same form state, handlers and
+clock. The **Refresh** button reloads provider data, not code. Closing the
+window ends the development process.
 
 ### REPL connection from Lima VM host
 
