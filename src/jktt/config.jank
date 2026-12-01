@@ -1,0 +1,109 @@
+(ns jktt.config
+  "Configuration stores: {:load (fn [] config) :save (fn [config])}.
+
+  The file store shares gtt's file, ${XDG_CONFIG_HOME:-~/.config}/gtt/config.json
+  (mode 0600), falling back to the legacy ~/.config/clockify-tui/config.json.
+  Environment overrides apply last: CLOCKIFY_API_KEY, CLOCKIFY_USER_ID,
+  CLOCKIFY_WORKSPACE_ID and CLOCKIFY_WORKSPACE_NAME for Clockify, then
+  GTT_PROVIDER, GTT_SERVER_URL, GTT_API_KEY, GTT_USER_ID, GTT_WORKSPACE_ID and
+  GTT_WORKSPACE_NAME for any provider."
+  (:require [clojure.data.json :as json]
+            [clojure.string :as str]
+            [jktt.domain :as d])
+  (:include "jktt/native.hpp"))
+
+(defn getenv
+  "The value of environment variable `name`, or nil when unset."
+  [name]
+  (when (cpp/jktt.env_has (cpp/cast cpp/std.string name))
+    (str (cpp/jktt.env_get (cpp/cast cpp/std.string name)))))
+
+(def ^:private file-keys
+  {:provider "provider" :server-url "server_url" :api-key "api_key"
+   :user-id "user_id" :workspace-id "workspace_id" :workspace-name "workspace_name"})
+
+(def ^:private clockify-overrides
+  [["CLOCKIFY_API_KEY" :api-key] ["CLOCKIFY_USER_ID" :user-id]
+   ["CLOCKIFY_WORKSPACE_ID" :workspace-id] ["CLOCKIFY_WORKSPACE_NAME" :workspace-name]])
+
+(def ^:private gtt-overrides
+  [["GTT_PROVIDER" :provider] ["GTT_SERVER_URL" :server-url] ["GTT_API_KEY" :api-key]
+   ["GTT_USER_ID" :user-id] ["GTT_WORKSPACE_ID" :workspace-id]
+   ["GTT_WORKSPACE_NAME" :workspace-name]])
+
+(defn- override [config env overrides]
+  (reduce (fn [config [variable k]]
+            (if-let [value (env variable)] (assoc config k value) config))
+          config overrides))
+
+(defn apply-environment
+  "`config` with the environment overrides `env` (name -> value or nil) gives."
+  [config env]
+  (cond-> config
+    (= d/clockify (d/provider-name config)) (override env clockify-overrides)
+    true (override env gtt-overrides)))
+
+(defn decode
+  "A config from the JSON text of a config file."
+  [path text]
+  (let [value (try (json/read-str text)
+                   (catch cpp/jank.runtime.object_ref e
+                     (throw (ex-info (str "decode " path ": " (ex-message e)) {:kind :config-io}))))]
+    (when-not (map? value)
+      (throw (ex-info (str "decode " path ": expected a JSON object") {:kind :config-io})))
+    (into {} (for [[k file-key] file-keys]
+               [k (let [v (get value file-key)] (if (string? v) v ""))]))))
+
+(defn encode
+  "The gtt file layout: provider and server_url are left out when empty."
+  [config]
+  (json/write-str
+   (into {} (for [[k file-key] file-keys
+                  :let [v (or (get config k) "")]
+                  :when (or (seq v) (not (#{:provider :server-url} k)))]
+              [file-key v]))
+   :indent true))
+
+(defn- read-file [path]
+  (when (cpp/jktt.file_exists (cpp/cast cpp/std.string path))
+    (try (slurp path)
+         (catch cpp/std.exception e
+           (throw (ex-info (str "read " path ": " (.what e)) {:kind :config-io}))))))
+
+(defn file-store
+  "A store on `path`, with `legacy-path` read when `path` is missing. `env` is
+  the environment lookup used for overrides (nil disables them)."
+  [{:keys [path legacy-path env]}]
+  {:path path
+   :load (fn []
+           (let [[path text] (if-let [text (read-file path)]
+                               [path text]
+                               (when (seq legacy-path)
+                                 (when-let [text (read-file legacy-path)] [legacy-path text])))
+                 config (if text (decode path text) {})]
+             (if env (apply-environment config env) config)))
+   :save (fn [config]
+           (let [error (str (cpp/jktt.write_private (cpp/cast cpp/std.string path)
+                                                    (cpp/cast cpp/std.string (encode config))))]
+             (when (seq error)
+               (throw (ex-info error {:kind :config-io})))
+             nil))})
+
+(defn default-store
+  "The store gtt uses, with the process environment for overrides."
+  []
+  (let [home (or (getenv "HOME") "")
+        xdg (getenv "XDG_CONFIG_HOME")
+        root (if (str/blank? xdg) (str home "/.config") xdg)]
+    (file-store {:path (str root "/gtt/config.json")
+                 :legacy-path (str home "/.config/clockify-tui/config.json")
+                 :env getenv})))
+
+(defn memory-store
+  "A store kept in an atom, for tests and embedding."
+  ([] (memory-store {}))
+  ([config]
+   (let [state (atom config)]
+     {:state state
+      :load (fn [] @state)
+      :save (fn [config] (reset! state config) nil)})))

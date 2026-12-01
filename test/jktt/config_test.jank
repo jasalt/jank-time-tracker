@@ -1,0 +1,57 @@
+(ns jktt.config-test
+  (:require [clojure.data.json :as json]
+            [clojure.test :refer [deftest is testing]]
+            [jktt.config :as config])
+  (:include "jktt/native.hpp"))
+
+(defn- temp-dir []
+  (str (or (config/getenv "TMPDIR") "/tmp") "/jktt-config-test-" (cpp/jktt.now_ms)))
+
+(def kimai {:provider "kimai" :server-url "https://kimai.example" :api-key "token"
+            :user-id "1" :workspace-id "default" :workspace-name "Kimai @ kimai.example"})
+
+(deftest saves-and-loads-privately
+  (let [dir (temp-dir)
+        store (config/file-store {:path (str dir "/gtt/config.json")})]
+    (is (= {} ((:load store))) "a missing file is an empty config")
+    ((:save store) kimai)
+    (is (= kimai ((:load store))))
+    (is (= 384 (cpp/jktt.file_mode (cpp/cast cpp/std.string (str dir "/gtt/config.json"))))
+        "mode 0600")
+    (is (= 448 (cpp/jktt.file_mode (cpp/cast cpp/std.string (str dir "/gtt"))))
+        "directory mode 0700")))
+
+(deftest the-gtt-layout
+  (is (= {"api_key" "k" "user_id" "u" "workspace_id" "w" "workspace_name" "n"}
+         (json/read-str (config/encode {:api-key "k" :user-id "u" :workspace-id "w"
+                                        :workspace-name "n" :provider ""}))))
+  (is (= "kimai" (get (json/read-str (config/encode kimai)) "provider"))))
+
+(deftest falls-back-to-the-legacy-file
+  (let [dir (temp-dir)
+        legacy (str dir "/legacy.json")]
+    ;; spit into a missing directory silently writes nothing; this creates it
+    (cpp/jktt.write_private (cpp/cast cpp/std.string legacy)
+                            (cpp/cast cpp/std.string "{\"api_key\":\"old\",\"user_id\":\"u\",\"workspace_id\":\"w\",\"workspace_name\":\"W\"}"))
+    (is (= {:provider "" :server-url "" :api-key "old" :user-id "u"
+            :workspace-id "w" :workspace-name "W"}
+           ((:load (config/file-store {:path (str dir "/missing.json") :legacy-path legacy})))))))
+
+(deftest a-broken-file-is-an-error
+  (let [dir (temp-dir)
+        path (str dir "/config.json")]
+    ((:save (config/file-store {:path path})) kimai)
+    (spit path "[1, 2]")
+    (is (= (str "decode " path ": expected a JSON object")
+           (try ((:load (config/file-store {:path path}))) nil
+                (catch cpp/jank.runtime.object_ref e (ex-message e)))))))
+
+(deftest environment-overrides
+  (let [env {"CLOCKIFY_API_KEY" "ck" "GTT_WORKSPACE_ID" "gw"}]
+    (testing "CLOCKIFY_* only for Clockify, GTT_* always"
+      (is (= {:api-key "ck" :workspace-id "gw"} (config/apply-environment {} env)))
+      (is (= {:provider "kimai" :api-key "t" :workspace-id "gw"}
+             (config/apply-environment {:provider "kimai" :api-key "t"} env))))
+    (testing "GTT_PROVIDER switches the provider, but CLOCKIFY_* follow the file's"
+      (is (= {:provider "kimai"}
+             (config/apply-environment {} {"GTT_PROVIDER" "kimai"}))))))
