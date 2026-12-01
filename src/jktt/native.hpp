@@ -215,6 +215,15 @@ namespace jktt
     return out;
   }
 
+  /* stream 1 is stdout, 2 stderr; written and flushed (jank's flush is not
+   * ported yet). */
+  inline void write_stream(int const stream, std::string const &text)
+  {
+    auto * const file{ stream == 2 ? stderr : stdout };
+    std::fwrite(text.data(), 1, text.size(), file);
+    std::fflush(file);
+  }
+
   inline bool env_has(std::string const &name)
   {
     return std::getenv(name.c_str()) != nullptr;

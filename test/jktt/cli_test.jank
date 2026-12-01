@@ -1,0 +1,102 @@
+(ns jktt.cli-test
+  (:require [clojure.data.json :as json]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
+            [jktt.app :as app]
+            [jktt.chrono :as chrono]
+            [jktt.cli :as cli]
+            [jktt.config :as config]
+            [jktt.fake-backend :as fake]))
+
+(defn- at [text] (chrono/parse-timestamp text))
+(def now (at "2026-01-02T10:00:00Z"))
+
+(defn- env
+  ([entries] (env entries fake/config))
+  ([entries cfg]
+   (let [state (fake/state entries)
+         store (config/memory-store cfg)]
+     {:state state :store store
+      :svc (app/service (fn [_] (fake/backend state)) store :clock (fake/clock now))})))
+
+(defn- run [e & args] (cli/run (:svc e) args))
+
+(def done {:id "a" :description "Review" :project-id "p1" :start (at "2026-01-02T08:00:00Z")
+           :end (at "2026-01-02T09:00:00Z") :workspace-id "w1" :user-id "u1" :tags ["x"]})
+(def blank {:id "b" :description " " :project-id "" :start (at "2026-01-01T08:00:00Z")
+            :end (at "2026-01-01T08:30:00Z")})
+
+(deftest help
+  (is (str/starts-with? (:out (run (env []))) "Jank Time Tracker (jktt)\n"))
+  (is (= (:out (run (env []) "help")) (:out (run (env []) "--help")))))
+
+(deftest status-and-list
+  (let [e (env [done blank {:id "r" :description "Now" :start (at "2026-01-02T09:30:00Z")}])]
+    (is (= {:exit 0 :out "running r  00:30:00  Now\ntoday 01:30:00\n" :err ""} (run e "status")))
+    (is (= (str "ID  START             DURATION  PROJECT  DESCRIPTION\n"
+                "r   2026-01-02 09:30  00:30:00           Now\n"
+                "a   2026-01-02 08:00  01:00:00  p1       Review\n"
+                "b   2026-01-01 08:00  00:30:00           (no description)\n")
+           (:out (run e "list"))))
+    (let [s (json/read-str (:out (run e "status" "--json")))]
+      (is (= "r" (get-in s ["running" "id"])))
+      (is (= 5400 (get s "todaySeconds")))
+      (is (= {"start" "2026-01-02T08:00:00Z" "end" "2026-01-02T09:00:00Z" "duration" ""}
+             (get-in s ["entries" 0 "timeInterval"]))))
+    (testing "a running entry's end is null"
+      (is (nil? (get-in (json/read-str (:out (run e "status" "--json"))) ["running" "timeInterval" "end"]))))))
+
+(deftest no-timer
+  (is (= "no timer running\ntoday 00:00:00\n" (:out (run (env []) "status"))))
+  (is (= {:exit 1 :out "" :err "Error: no timer is currently running\n"} (run (env []) "stop"))))
+
+(deftest start-update-stop
+  (let [e (env [])]
+    (is (= "started e100\n" (:out (run e "start" "--description" "Work" "-project=p1" "--task" "t1"
+                                       "--billable" "--tags" "a, b,"))))
+    (is (= {:description "Work" :project-id "p1" :task-id "t1" :billable true :tags ["a" "b"]}
+           (select-keys (get-in @(:state e) [:entries "e100"])
+                        [:description :project-id :task-id :billable :tags])))
+    (testing "update replaces only the flags given"
+      (is (= "updated e100\n" (:out (run e "update" "--description" "More"))))
+      (is (= ["More" "p1" "t1" true ["a" "b"]]
+             ((juxt :description :project-id :task-id :billable :tags)
+              (get-in @(:state e) [:entries "e100"]))))
+      (run e "update" "--billable=false")
+      (is (false? (get-in @(:state e) [:entries "e100" :billable]))))
+    (is (= "stopped e100\n" (:out (run e "stop"))))))
+
+(deftest continue-and-delete
+  (let [e (env [done])]
+    (is (= "continued as e100\n" (:out (run e "continue" "a"))))
+    (is (= "deleted a\n" (:out (run e "delete" "a"))))
+    (is (= {:exit 1 :out "" :err "Error: usage: jktt delete <entry-id>\n"} (run e "delete")))))
+
+(deftest projects-and-tasks
+  (let [e (env [])]
+    (is (= "p2  Internal\np1  Website (Acme)\n" (:out (run e "projects"))))
+    (is (= "t1  Design\nt2  Build\n" (:out (run e "tasks" "--project" "p1"))))
+    (is (= ["t1" "t2"] (mapv #(get % "id") (json/read-str (:out (run e "tasks" "--project" "p1" "--json"))))))))
+
+(deftest flag-errors
+  (let [r (run (env []) "start" "--bogus")]
+    (is (= 1 (:exit r)))
+    (is (str/starts-with? (:err r) "flag provided but not defined: -bogus\nUsage of start:\n  -description string\n"))
+    (is (str/ends-with? (:err r) "Error: flag provided but not defined: -bogus\n")))
+  (is (str/starts-with? (:err (run (env []) "list" "--limit" "x"))
+                        "invalid value \"x\" for flag -limit: parse error"))
+  (is (str/starts-with? (:err (run (env []) "start" "--description"))
+                        "flag needs an argument: -description"))
+  (is (= "Error: unknown command \"frob\"; run `jktt help`\n" (:err (run (env []) "frob")))))
+
+(deftest config-is-redacted
+  (is (= (str "provider: clockify\nserver: \nAPI key/token: ******-key\nuser: u1\nscope: Fake (w1)\n")
+         (:out (run (env []) "config"))))
+  (is (= "******-key" (get (json/read-str (:out (run (env []) "config" "--json"))) "apiKey"))))
+
+(deftest configure-discovers
+  (let [e (env [] {})]
+    (is (= "Error: --api-key is required for initial configuration\n" (:err (run e "configure"))))
+    (is (= "configured scope Fake (w1) for user u1\n" (:out (run e "configure" "--api-key" "k"))))
+    (is (= {:provider "clockify" :server-url "" :api-key "k" :user-id "u1" :workspace-id "w1" :workspace-name "Fake"}
+           @(:state (:store e))))))

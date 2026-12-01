@@ -1,0 +1,351 @@
+(ns jktt.cli
+  "The scriptable `jktt` command line. `run` takes a service and the arguments
+  and returns {:exit :out :err}, so it is tested without a process; -main
+  wires the real providers and prints."
+  (:require [clojure.data.json :as json]
+            [clojure.string :as str]
+            [jktt.app :as app]
+            [jktt.chrono :as chrono]
+            [jktt.config :as config]
+            [jktt.curl :as curl]
+            [jktt.domain :as d])
+  (:include "jktt/native.hpp"))
+
+(def help
+  "Jank Time Tracker (jktt)
+
+Usage:
+  jktt configure --provider clockify --api-key KEY [--workspace ID|--workspace-name NAME]
+  jktt configure --provider kimai --server-url URL --api-key TOKEN
+  jktt discover [--provider NAME] [--server-url URL] [--api-key KEY] [--json]
+  jktt config [--json]
+  jktt status [--json]
+  jktt start [--description TEXT] [--project ID] [--task ID] [--billable] [--tags A,B]
+  jktt stop
+  jktt update [--description TEXT] [--project ID] [--task ID] [--billable] [--tags A,B]
+  jktt continue <entry-id>
+  jktt list [--limit N] [--json]
+  jktt projects [--json]
+  jktt tasks --project ID [--json]
+  jktt delete <entry-id>
+
+The desktop frontend is a separate command: jktt-qt.
+Configuration is shared with gtt: ${XDG_CONFIG_HOME:-~/.config}/gtt/config.json
+")
+
+;; --- output -------------------------------------------------------------------
+
+(def ^:dynamic *out-lines* nil)
+(def ^:dynamic *err-lines* nil)
+
+(defn- out [& parts] (swap! *out-lines* conj (apply str parts)))
+(defn- err [& parts] (swap! *err-lines* conj (apply str parts)))
+
+(defn- fail! [message] (throw (ex-info message {:kind :invalid-input})))
+
+(defn- width [text] (count (seq text)))
+
+(defn- table
+  "Rows of cells, every cell but the last padded to its column width + 2, as
+  Go's text/tabwriter with padding 2 does."
+  [rows]
+  (let [widths (reduce (fn [ws row]
+                         (reduce (fn [ws [i cell]] (update ws i (fnil max 0) (width cell)))
+                                 ws (map-indexed vector (butlast row))))
+                       {} rows)]
+    (doseq [row rows]
+      (out (apply str (map-indexed (fn [i cell]
+                                     (if (= i (dec (count row)))
+                                       cell
+                                       (str cell (apply str (repeat (+ 2 (- (get widths i) (width cell))) " ")))))
+                                   row))))))
+
+(defn- write-json [value] (out (json/write-str value :indent true)))
+
+(defn- display-description [description]
+  (if (str/blank? description) "(no description)" description))
+
+(defn- redact [value]
+  (let [n (width (or value ""))
+        visible (if (<= n 4) 0 4)]
+    (str (apply str (repeat (- n visible) "*")) (apply str (drop (- n visible) (seq value))))))
+
+;; gtt's JSON field names
+(defn entry-json [e]
+  (cond-> {"id" (:id e) "description" (:description e) "projectId" (:project-id e)
+           "timeInterval" {"start" (some-> (:start e) chrono/format-utc)
+                           "end" (some-> (:end e) chrono/format-utc)
+                           "duration" (or (:duration e) "")}
+           "workspaceId" (:workspace-id e) "userId" (:user-id e) "billable" (boolean (:billable e))}
+    (seq (:task-id e)) (assoc "taskId" (:task-id e))
+    (seq (:tags e)) (assoc "tags" (vec (:tags e)))))
+
+(defn- project-json [p]
+  {"id" (:id p) "name" (:name p) "clientId" (or (:client-id p) "") "clientName" (or (:client-name p) "")
+   "workspaceId" (or (:workspace-id p) "") "color" (or (:color p) "")
+   "isBillable" (boolean (:billable p)) "isArchived" (boolean (:archived p))})
+
+;; --- flags (Go's flag package) ----------------------------------------------------
+
+(defn- usage [command flags]
+  (err "Usage of " command ":")
+  (doseq [[flag {:keys [type doc]}] flags]
+    (err "  -" flag (case type :bool "" :int " int" " string"))
+    (err "    \t" doc)))
+
+(defn- flag-error [command flags message]
+  (err message)
+  (usage command flags)
+  (fail! message))
+
+(defn parse-flags
+  "Parses `-name value`, `--name value`, `-name=value` and boolean `-name`,
+  stopping at `--` or the first positional argument. `flags` is an ordered
+  [[name {:type :string|:bool|:int :doc}] ...]. Returns {:values {name value}
+  :rest [...]}; :values only has the flags given."
+  [command flags args]
+  (let [specs (into {} flags)]
+    (loop [args (seq args) values {}]
+      (let [arg (first args)]
+        (cond
+          (or (nil? arg) (not (str/starts-with? arg "-")) (= "-" arg))
+          {:values values :rest (vec args)}
+
+          (= "--" arg) {:values values :rest (vec (rest args))}
+
+          :else
+          (let [body (str/replace arg #"^--?" "")
+                [name inline] (let [at (str/index-of body "=")]
+                                (if at [(subs body 0 at) (subs body (inc at))] [body nil]))
+                {:keys [type]} (get specs name)]
+            (cond
+              (#{"h" "help"} name) (do (usage command flags) (fail! "flag: help requested"))
+              (nil? type) (flag-error command flags (str "flag provided but not defined: -" name))
+              (= :bool type)
+              (let [text (or inline "true")
+                    v (get {"1" true "t" true "T" true "true" true "TRUE" true "True" true
+                            "0" false "f" false "F" false "false" false "FALSE" false "False" false} text)]
+                (when (nil? v)
+                  (flag-error command flags (str "invalid boolean value \"" text "\" for -" name ": parse error")))
+                (recur (next args) (assoc values name v)))
+              :else
+              (let [[text more] (if inline
+                                  [inline (next args)]
+                                  (if (next args)
+                                    [(second args) (nnext args)]
+                                    (flag-error command flags (str "flag needs an argument: -" name))))]
+                (if (= :int type)
+                  (let [n (parse-long text)]
+                    (when (nil? n)
+                      (flag-error command flags (str "invalid value \"" text "\" for flag -" name ": parse error")))
+                    (recur more (assoc values name n)))
+                  (recur more (assoc values name text)))))))))))
+
+(defn- split-csv
+  "Comma-separated values; nil (not specified) for an empty string."
+  [value]
+  (when-not (str/blank? value)
+    (vec (remove empty? (map str/trim (str/split value #","))))))
+
+;; --- commands -------------------------------------------------------------------
+
+(defn- config-command [svc json?]
+  (let [c (app/config svc)
+        key (redact (:api-key c))]
+    (if json?
+      (write-json {"apiKey" key "configured" (d/complete? c) "provider" (d/provider-name c)
+                   "serverUrl" (or (:server-url c) "") "userId" (or (:user-id c) "")
+                   "workspaceId" (or (:workspace-id c) "") "workspaceName" (or (:workspace-name c) "")})
+      (do (out "provider: " (d/provider-name c))
+          (out "server: " (:server-url c))
+          (out "API key/token: " key)
+          (out "user: " (:user-id c))
+          (out "scope: " (:workspace-name c) " (" (:workspace-id c) ")")))))
+
+(defn- select-workspace [workspaces id name]
+  (or (first (filter #(or (and (seq id) (= id (:id %)))
+                          (and (seq name) (= (str/lower-case name) (str/lower-case (:name %)))))
+                     workspaces))
+      (when (seq id) {:id id :name (or name "")})
+      (when (= 1 (count workspaces)) (first workspaces))
+      (fail! "multiple workspaces found; pass --workspace or --workspace-name (run `jktt discover` to list them)")))
+
+(def ^:private configure-flags
+  [["provider" {:type :string :doc "backend provider: clockify or kimai"}]
+   ["server-url" {:type :string :doc "Kimai instance URL"}]
+   ["api-key" {:type :string :doc "Clockify API key or Kimai API token"}]
+   ["user" {:type :string :doc "provider user ID"}]
+   ["workspace" {:type :string :doc "workspace/scope ID"}]
+   ["workspace-name" {:type :string :doc "workspace/scope name"}]])
+
+(defn- configure [svc args]
+  (let [f (:values (parse-flags "configure" configure-flags args))
+        given #(let [v (get f %)] (when (seq v) v))
+        c (app/config svc)
+        trim-slash #(str/replace (or % "") #"/+$" "")
+        changed? (or (and (given "provider")
+                          (not= (str/lower-case (given "provider")) (str/lower-case (d/provider-name c))))
+                     (and (given "server-url")
+                          (not= (trim-slash (given "server-url")) (trim-slash (:server-url c)))))
+        c (cond-> c
+            changed? (assoc :user-id "" :workspace-id "" :workspace-name "")
+            (given "provider") (assoc :provider (given "provider"))
+            (given "server-url") (assoc :server-url (given "server-url"))
+            (given "api-key") (assoc :api-key (given "api-key"))
+            (given "user") (assoc :user-id (given "user"))
+            (given "workspace") (assoc :workspace-id (given "workspace"))
+            (given "workspace-name") (assoc :workspace-name (given "workspace-name")))]
+    (when (str/blank? (:api-key c)) (fail! "--api-key is required for initial configuration"))
+    (let [c (if (or (str/blank? (:user-id c)) (str/blank? (:workspace-id c)))
+              (let [{:keys [user workspaces]} (app/discover svc c)
+                    w (select-workspace workspaces (:workspace-id c) (:workspace-name c))]
+                (assoc c :user-id (if (str/blank? (:user-id c)) (:id user) (:user-id c))
+                       :workspace-id (:id w) :workspace-name (:name w)))
+              c)]
+      (app/save-config svc c)
+      (out "configured scope " (:workspace-name c) " (" (:workspace-id c) ") for user " (:user-id c)))))
+
+(def ^:private discover-flags
+  [["provider" {:type :string :doc "backend provider: clockify or kimai"}]
+   ["server-url" {:type :string :doc "Kimai instance URL"}]
+   ["api-key" {:type :string :doc "API key/token (defaults to configured value)"}]])
+
+(defn- discover [svc args json?]
+  (let [f (:values (parse-flags "discover" discover-flags args))
+        c (cond-> (app/config svc)
+            (seq (get f "provider")) (assoc :provider (get f "provider"))
+            (seq (get f "server-url")) (assoc :server-url (get f "server-url"))
+            (seq (get f "api-key")) (assoc :api-key (get f "api-key")))
+        {:keys [user workspaces]} (app/discover svc c)]
+    (if json?
+      (write-json {"user" {"id" (:id user) "name" (:name user) "email" (:email user)}
+                   "workspaces" (mapv (fn [w] {"id" (:id w) "name" (:name w)}) workspaces)})
+      (do (out "user\t" (:id user) "\t" (:email user))
+          (table (mapv (fn [w] ["workspace" (:id w) (:name w)]) workspaces))))))
+
+(defn- status [svc json?]
+  (let [{:keys [running entries projects today]} (app/snapshot svc app/default-limit)]
+    (if json?
+      (write-json {"entries" (mapv entry-json entries) "projects" (mapv project-json projects)
+                   "running" (some-> running entry-json) "todaySeconds" (quot today 1000)})
+      (do (if running
+            (out "running " (:id running) "  "
+                 (chrono/format-clock (d/elapsed running ((get-in svc [:clock :now]))))
+                 "  " (display-description (:description running)))
+            (out "no timer running"))
+          (out "today " (chrono/format-clock today))))))
+
+(def ^:private timer-flags
+  [["description" {:type :string :doc "work description"}]
+   ["project" {:type :string :doc "project ID"}]
+   ["task" {:type :string :doc "task ID"}]
+   ["billable" {:type :bool :doc "mark as billable"}]
+   ["tags" {:type :string :doc "comma-separated tag IDs/names"}]])
+
+(defn- mutation [action entry json?]
+  (if json? (write-json (entry-json entry)) (out action " " (:id entry))))
+
+(defn- start-or-update [svc args update? json?]
+  (let [f (:values (parse-flags (if update? "update" "start") timer-flags args))
+        input {:description (get f "description" "") :project-id (get f "project" "")
+               :task-id (get f "task" "") :billable (get f "billable" false)
+               :tags (split-csv (get f "tags" ""))}]
+    (if update?
+      ;; only the flags given replace fields of the running entry
+      (let [current (or (:running (app/snapshot svc 1))
+                        (throw (ex-info "no timer is currently running" {:kind :no-running-timer})))
+            pick (fn [flag k] (if (contains? f flag) (get input k) (get current k)))]
+        (mutation "updated"
+                  (app/update-running svc {:description (pick "description" :description)
+                                           :project-id (pick "project" :project-id)
+                                           :task-id (pick "task" :task-id)
+                                           :billable (pick "billable" :billable)
+                                           :tags (pick "tags" :tags)})
+                  json?))
+      (mutation "started" (app/start svc input) json?))))
+
+(defn- continue-command [svc args json?]
+  (when-not (= 1 (count args)) (fail! "usage: jktt continue <entry-id>"))
+  (let [{:keys [stopped started]}
+        (try (app/continue-entry svc (first args))
+             (catch cpp/jank.runtime.object_ref e
+               (when-let [stopped (:stopped (ex-data e))]
+                 (err "warning: timer " (:id stopped) " was stopped before the failure"))
+               (throw e)))]
+    (if json?
+      (write-json (cond-> {"started" (entry-json started)} stopped (assoc "stopped" (entry-json stopped))))
+      (out "continued as " (:id started)))))
+
+(defn- list-command [svc args json?]
+  (let [f (:values (parse-flags "list" [["limit" {:type :int :doc "maximum number of entries"}]] args))
+        entries (app/entries svc (get f "limit" app/default-limit))
+        {:keys [now zone]} (:clock svc)
+        now (now)]
+    (if json?
+      (write-json (mapv entry-json entries))
+      (table (into [["ID" "START" "DURATION" "PROJECT" "DESCRIPTION"]]
+                   (map (fn [e] [(:id e) (if (:start e) (chrono/format-minutes zone (:start e)) "")
+                                 (chrono/format-clock (d/elapsed e now)) (or (:project-id e) "")
+                                 (display-description (:description e))])
+                        entries))))))
+
+(defn- projects [svc json?]
+  (let [projects (app/projects svc)]
+    (if json?
+      (write-json (mapv project-json projects))
+      (table (mapv (fn [p] [(:id p) (if (seq (:client-name p))
+                                      (str (:name p) " (" (:client-name p) ")")
+                                      (:name p))])
+                   (sort-by :name projects))))))
+
+(defn- tasks [svc args json?]
+  (let [f (:values (parse-flags "tasks" [["project" {:type :string :doc "project ID"}]] args))
+        tasks (app/tasks svc (get f "project" ""))]
+    (if json?
+      (write-json (mapv (fn [t] {"id" (:id t) "name" (:name t) "projectId" (:project-id t)
+                                 "status" (or (:status t) "")})
+                        tasks))
+      (table (mapv (juxt :id :name) tasks)))))
+
+(defn- dispatch [svc args]
+  (let [json? (some #{"--json"} args)
+        args (vec (remove #{"--json"} args))
+        [command & rest] args]
+    (cond
+      (or (nil? command) (#{"help" "--help" "-h"} command)) (out (str/trimr help))
+      (= "config" command) (config-command svc json?)
+      (= "configure" command) (configure svc rest)
+      (= "discover" command) (discover svc rest json?)
+      (= "status" command) (status svc json?)
+      (= "start" command) (start-or-update svc rest false json?)
+      (= "update" command) (start-or-update svc rest true json?)
+      (= "stop" command) (mutation "stopped" (app/stop svc) json?)
+      (= "continue" command) (continue-command svc rest json?)
+      (= "list" command) (list-command svc rest json?)
+      (= "projects" command) (projects svc json?)
+      (= "tasks" command) (tasks svc rest json?)
+      (= "delete" command) (do (when-not (= 1 (count rest)) (fail! "usage: jktt delete <entry-id>"))
+                               (app/delete-entry svc (first rest))
+                               (out "deleted " (first rest)))
+      :else (fail! (str "unknown command \"" command "\"; run `jktt help`")))))
+
+(defn run
+  "Runs one command: {:exit 0|1 :out \"...\" :err \"...\"}; a failure's message
+  ends :err as `Error: <message>`."
+  [svc args]
+  (binding [*out-lines* (atom []) *err-lines* (atom [])]
+    (let [exit (try (dispatch svc args) 0
+                    (catch cpp/jank.runtime.object_ref e (err "Error: " (ex-message e)) 1)
+                    ;; a jank runtime error or C++ exception is a bug, still reported
+                    (catch cpp/jank.error_ref e (err "Error: " (.-message (cpp/* e))) 1)
+                    (catch cpp/std.exception e (err "Error: " (.what e)) 1))
+          text #(apply str (map (fn [line] (str line "\n")) @%))]
+      {:exit exit :out (text *out-lines*) :err (text *err-lines*)})))
+
+(defn -main [& args]
+  (let [svc (app/service (app/registry curl/send!) (config/default-store))
+        {:keys [exit out err]} (run svc args)]
+    (cpp/jktt.write_stream 1 (cpp/cast cpp/std.string out))
+    (cpp/jktt.write_stream 2 (cpp/cast cpp/std.string err))
+    ;; an exception escaping -main would exit 0
+    (cpp/exit (if (zero? exit) 0 1))))
