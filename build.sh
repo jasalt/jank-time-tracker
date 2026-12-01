@@ -3,6 +3,7 @@
 # (target/jktt-qt).
 #   ./build.sh                  both
 #   ./build.sh cli | qt         one
+#   ./build.sh gui-dev          run interactive Qt fixtures with nREPL (JIT)
 #   ./build.sh smoke            the desktop smoke test (target/jktt-qt-smoke)
 #   ./build.sh kimai-gui        the desktop Kimai test (target/jktt-qt-kimai)
 # Env: JANK (jank executable, default: jank on PATH), OPT (default: 2),
@@ -42,6 +43,13 @@ qt_build() { # qt_build NAMESPACE NAME MODULE-PATH
     compile "$1" --name "$2"
   echo "built target/$2"
 }
+
+if [[ $what == gui-dev ]]; then
+  mapfile -t flags < <(qt_flags)
+  exec "$JANK" "${flags[@]}" -I src -I "$GLIMMER/glimmer-qt/src" -I target/sysinc \
+    -L /usr/lib64 -lcurl --module-path "$GLIMMER/glimmer/src:$GLIMMER/glimmer-qt/src:src:test" \
+    run-main jktt.gui-dev
+fi
 
 if [[ $what == all || $what == cli ]]; then
   "$JANK" -O"$OPT" -I src -I target/sysinc -L /usr/lib64 -lcurl \

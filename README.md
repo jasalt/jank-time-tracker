@@ -68,6 +68,46 @@ uses the 30 most recent entries plus the current timer. If more entries overlap
 this local day, the displayed total omits the older ones. Like gtt and ztt,
 jktt does not make a separate date-filtered request for the full day.
 
+## Interactive GUI development
+
+Run `./build.sh gui-dev` in the display session (`QT_QPA_PLATFORM=wayland`
+for Wayland). The fixture window uses the in-memory test provider, not saved
+credentials or live services. It starts with two completed entries and a running
+timer. Start, stop, save, continue and delete only change this process's data.
+
+From this directory, `brepl -e '(keys (:entries @jktt.gui-dev/state))'`
+inspects the fixture over localhost nREPL (`.nrepl-port`). To restore the sample
+data, run `brepl -e '(jktt.gui-dev/reset-fixtures!)'` and click **Refresh**.
+Closing the window ends the development process.
+
+### REPL connection from Lima VM host
+
+In the **VM's Wayland session**, run `QT_QPA_PLATFORM=wayland ./build.sh gui-dev`
+from the project directory. This loads the fixtures and writes the guest nREPL
+port to `.nrepl-port`. On the **host**, run this from the same shared checkout
+and leave the tunnel open (for the `default` Lima instance):
+
+```sh
+ssh -F "$HOME/.lima/default/ssh.config" -o ExitOnForwardFailure=yes -N \
+  -L "127.0.0.1:7888:127.0.0.1:$(cat .nrepl-port)" lima-default
+```
+
+In another **host** terminal, verify the window or restore the fixtures:
+
+```sh
+brepl -h 127.0.0.1 -p 7888 -e '(some? @glimmer-qt.core/window)'  # => true
+brepl -h 127.0.0.1 -p 7888 -e '(jktt.gui-dev/reset-fixtures!)'  # then click Refresh
+```
+
+No public nREPL listener is needed. Restart the tunnel after relaunching the
+app, since the guest port can change.
+
+Waypipe can be on host to show the graphical window on host Wayland compositor:
+
+```sh
+waypipe --compress lz4 ssh -F /home/user/.lima/default/ssh.config lima-default
+```
+
 ## Architecture
 
 gtt's layering; dependencies point inward:

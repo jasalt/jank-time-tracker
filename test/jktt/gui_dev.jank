@@ -1,0 +1,29 @@
+(ns jktt.gui-dev
+  "Interactive Qt tracker with disposable fixture data and a local nREPL."
+  (:require [jank.nrepl.server.core :as repl]
+            [jktt.app :as app]
+            [jktt.chrono :as chrono]
+            [jktt.config :as config]
+            [jktt.fake-backend :as fake]
+            [jktt.qt :as qt]))
+
+(defn- seed []
+  (let [now (chrono/now-ms)]
+    (fake/state [{:id "design" :description "Review checkout mockups" :project-id "p1" :task-id "t1"
+                  :billable true :tags ["review"] :start (- now 7200000) :end (- now 4500000)}
+                 {:id "planning" :description "Plan the next sprint" :project-id "p2"
+                  :billable false :start (- now 3600000) :end (- now 1800000)}
+                 {:id "build" :description "Implement checkout screen" :project-id "p1" :task-id "t2"
+                  :billable true :start (- now 900000)}])))
+
+(defonce state (seed))
+
+(defn reset-fixtures! []
+  (reset! state @(seed))
+  nil)
+
+(defn -main [& _]
+  (when-let [err @(repl/background-main)] (throw err))
+  (qt/run-tracker (app/service (fn [_] (fake/backend state)) (config/memory-store fake/config))
+                  :title "Jank Time Tracker — Fixtures")
+  (cpp/exit 0))
