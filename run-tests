@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
-# Run the unit tests under jank's JIT. No network, display or Qt needed.
+# Run the tests under jank's JIT. No network or display needed; the HTTP
+# transport test serves itself with python3.
 #   ./run-tests                       all namespaces
-#   ./run-tests jktt.json-test ...    selected namespaces
+#   ./run-tests jktt.http-test ...    selected namespaces
 # Env: JANK (jank executable, default: jank on PATH)
 set -euo pipefail
 cd "$(dirname "$0")"
-exec "${JANK:-jank}" -I src --module-path src:test run-main jktt.test-runner -- "$@"
+source tools/jank-env.sh
+
+# A local HTTP server for the transport test.
+coproc server { exec python3 test/echo_server.py; }
+trap 'kill "$server_PID" 2>/dev/null' EXIT
+read -r port <&"${server[0]}"
+export JKTT_TEST_SERVER=http://127.0.0.1:$port
+
+"$JANK" -I src -I target/sysinc -L /usr/lib64 -lcurl \
+  --module-path src:test run-main jktt.test-runner -- "$@"

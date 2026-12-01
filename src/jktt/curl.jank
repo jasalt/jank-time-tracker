@@ -1,0 +1,22 @@
+(ns jktt.curl
+  "The libcurl transport (see jktt.http): 30 s timeout, 8 MiB response cap."
+  (:require [clojure.string :as str])
+  (:include "jktt/curl.hpp"))
+
+(def timeout-seconds 30)
+
+(defn send!
+  "Performs one request; see jktt.http for its shape."
+  [{:keys [method url headers body]}]
+  (let [r (cpp/jktt.http_send (cpp/cast cpp/std.string method)
+                              (cpp/cast cpp/std.string url)
+                              (cpp/cast cpp/std.string
+                                        (apply str (for [[k v] headers] (str k ": " v "\n"))))
+                              (some? body)
+                              (cpp/cast cpp/std.string (or body ""))
+                              (cpp/cast cpp/long timeout-seconds))
+        error (str (.-error r))]
+    (when (seq error)
+      (throw (ex-info (str "perform request: " method " " url ": " error)
+                      {:kind :request-failed})))
+    {:status (.-status r) :body (str (.-body r))}))

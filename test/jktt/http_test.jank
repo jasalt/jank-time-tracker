@@ -1,0 +1,52 @@
+(ns jktt.http-test
+  (:require [clojure.data.json :as json]
+            [clojure.test :refer [deftest is testing]]
+            [jktt.config :as config]
+            [jktt.curl :as curl]
+            [jktt.http :as http]))
+
+(deftest urls
+  (is (= "https://x/api/workspaces/w%201/projects"
+         (http/url "https://x/api" "/workspaces/{}/projects" "w 1")))
+  (is (= "/timesheets/12/stop" (http/url "" "/timesheets/{}/stop" "12")))
+  (is (= "/t?q=%C3%A4%2F" (http/url "" "/t?q={}" "ä/"))))
+
+(deftest details
+  (is (= "401: {\"message\":\"no\"}" (http/detail {:status 401 :body " {\"message\":\"no\"}\n"})))
+  (is (= "401 Unauthorized" (http/detail {:status 401 :body ""})))
+  (is (= "599" (http/detail {:status 599 :body nil}))))
+
+(deftest reads-json
+  (is (nil? (http/read-json "Kimai" "  ")))
+  (is (= {"a" [1 nil]} (http/read-json "Kimai" "{\"a\":[1,null]}")))
+  (is (re-find #"^decode Kimai response: " 
+               (try (http/read-json "Kimai" "{nope") ""
+                    (catch cpp/jank.runtime.object_ref e (ex-message e))))))
+
+(def server (config/getenv "JKTT_TEST_SERVER"))
+
+(deftest curl-transport
+  (if-not server
+    (println "skipped: JKTT_TEST_SERVER is not set (run ./run-tests)")
+    (do
+      (testing "a body, headers and the method reach the server"
+        (let [{:keys [status body]} (curl/send! {:method "PATCH" :url (str server "/echo?x=1")
+                                                 :headers {"X-Api-Key" "k" "Content-Type" "application/json"}
+                                                 :body "{\"a\":\"ä\"}"})
+              echo (json/read-str body)]
+          (is (= 200 status))
+          (is (= "PATCH" (get echo "method")))
+          (is (= "/echo?x=1" (get echo "path")))
+          (is (= "{\"a\":\"ä\"}" (get echo "body")))
+          (is (= "k" (get-in echo ["headers" "x-api-key"])))
+          (is (= "jktt/0.1" (get-in echo ["headers" "user-agent"])))))
+      (testing "no body"
+        (is (nil? (get (json/read-str (:body (curl/send! {:method "DELETE" :url (str server "/echo")})))
+                       "body"))))
+      (testing "statuses come back for the adapter to judge"
+        (is (= {:status 404 :body "GET"} (curl/send! {:method "GET" :url (str server "/status/404")})))
+        (is (= {:status 204 :body ""} (curl/send! {:method "DELETE" :url (str server "/empty/204")}))))
+      (testing "a failed exchange throws"
+        (is (re-find #"^perform request: GET http://127\.0\.0\.1:1/: "
+                     (try (curl/send! {:method "GET" :url "http://127.0.0.1:1/"}) ""
+                          (catch cpp/jank.runtime.object_ref e (ex-message e)))))))))

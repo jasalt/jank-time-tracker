@@ -1,0 +1,58 @@
+(ns jktt.http
+  "What the provider adapters share about HTTP. A transport is a fn of a
+  request {:method \"GET\" :url :headers {name value} :body string-or-nil} that
+  returns {:status :body}, or throws ex-info {:kind :request-failed} when the
+  exchange itself fails. Adapters interpret statuses; tests pass a fake."
+  (:require [clojure.data.json :as json]
+            [clojure.string :as str])
+  (:include "jktt/native.hpp"))
+
+(defn escape
+  "`text` percent-encoded for a URL path segment or query value."
+  [text]
+  (str (cpp/jktt.url_escape (cpp/cast cpp/std.string (str text)))))
+
+(defn url
+  "`base` joined with `path`, whose `{}` placeholders are filled with the
+  escaped `params` in order."
+  [base path & params]
+  (loop [out (str base) path path params params]
+    (if-let [at (str/index-of path "{}")]
+      (recur (str out (subs path 0 at) (escape (first params)))
+             (subs path (+ at 2)) (rest params))
+      (str out path))))
+
+(def ^:private phrases
+  {400 "Bad Request" 401 "Unauthorized" 403 "Forbidden" 404 "Not Found"
+   405 "Method Not Allowed" 409 "Conflict" 422 "Unprocessable Entity"
+   429 "Too Many Requests" 500 "Internal Server Error" 502 "Bad Gateway"
+   503 "Service Unavailable" 504 "Gateway Timeout"})
+
+(defn ok? [response] (<= 200 (:status response) 299))
+
+(defn detail
+  "`401: <body>`, or `401 Unauthorized` when the body is empty."
+  [{:keys [status body]}]
+  (let [body (str/trim (or body ""))]
+    (cond
+      (seq body) (str status ": " body)
+      (phrases status) (str status " " (phrases status))
+      :else (str status))))
+
+(defmacro json-error
+  "Evaluate `body`, a JSON read; nil, or the message of what it threw.
+  clojure.data.json reports malformed text with C++ exceptions."
+  [& body]
+  `(try ~@body nil
+        (catch cpp/std.exception e# (str (.what e#)))
+        (catch cpp/jank.runtime.object_ref e# (ex-message e#))
+        (catch cpp/jank.error_ref e# (str (.-message (cpp/* e#))))))
+
+(defn read-json
+  "The JSON value of a response body; nil for an empty body."
+  [provider body]
+  (when-not (str/blank? body)
+    (let [value (volatile! nil)]
+      (when-let [error (json-error (vreset! value (json/read-str body)))]
+        (throw (ex-info (str "decode " provider " response: " error) {:kind :decode})))
+      @value)))
