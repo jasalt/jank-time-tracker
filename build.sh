@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# AOT-compile the command line (target/jktt) and, when Qt is wanted, the
+# desktop tracker (target/jktt-qt).
+#   ./build.sh            both
+#   ./build.sh cli | qt   one
+# Env: JANK (jank executable, default: jank on PATH), OPT (default: 2),
+#      GLIMMER (jankyard checkout holding glimmer and glimmer-qt, default:
+#      ../jankyard)
+set -euo pipefail
+cd "$(dirname "$0")"
+source tools/jank-env.sh
+
+OPT=${OPT:-2}
+what=${1:-all}
+
+# jank caches each compiled module by its .jank source, so a change to a header
+# it includes would go unnoticed: drop the cache when a header is newer.
+if [[ -d target/_cache && -n $(find src -name '*.hpp' -newer target/_cache) ]]; then
+  rm -rf target/_cache
+fi
+
+if [[ $what == all || $what == cli ]]; then
+  "$JANK" -O"$OPT" -I src -I target/sysinc -L /usr/lib64 -lcurl \
+    --module-path src compile jktt.cli --name jktt
+  echo "built target/jktt"
+fi
