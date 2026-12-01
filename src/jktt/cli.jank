@@ -167,6 +167,7 @@ Configuration is shared with gtt: ${XDG_CONFIG_HOME:-~/.config}/gtt/config.json
                           (and (seq name) (= (str/lower-case name) (str/lower-case (:name %)))))
                      workspaces))
       (when (seq id) {:id id :name (or name "")})
+      (when (seq name) (fail! (str "workspace not found: " name)))
       (when (= 1 (count workspaces)) (first workspaces))
       (fail! "multiple workspaces found; pass --workspace or --workspace-name (run `jktt discover` to list them)")))
 
@@ -203,6 +204,7 @@ Configuration is shared with gtt: ${XDG_CONFIG_HOME:-~/.config}/gtt/config.json
             (given "api-key") (assoc :api-key (given "api-key"))
             (given "user") (assoc :user-id (given "user"))
             (given "workspace") (assoc :workspace-id (given "workspace"))
+            (and (given "workspace-name") (not (given "workspace"))) (assoc :workspace-id "")
             (given "workspace-name") (assoc :workspace-name (given "workspace-name")))]
     (when (str/blank? (:api-key c)) (fail! "--api-key is required for initial configuration"))
     (let [c (if (or (str/blank? (:user-id c)) (str/blank? (:workspace-id c)))

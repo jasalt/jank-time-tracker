@@ -104,6 +104,12 @@
     (is (zero? (:exit (run e "configure" "--server-url" "https://new" "--api-key" "fresh"))))
     (is (= "fresh" (:api-key @(:state (:store e)))))))
 
+(deftest configure-resolves-an-explicit-workspace-name
+  (let [e (env [] (assoc fake/config :workspace-id "old" :workspace-name "Old"))]
+    (is (zero? (:exit (run e "configure" "--workspace-name" "Fake"))))
+    (is (= "w1" (:workspace-id @(:state (:store e)))))
+    (is (= 1 (:exit (run e "configure" "--workspace-name" "Typo"))))))
+
 (deftest configure-discovers
   (let [e (env [] {})]
     (is (= "Error: --api-key is required for initial configuration\n" (:err (run e "configure"))))
