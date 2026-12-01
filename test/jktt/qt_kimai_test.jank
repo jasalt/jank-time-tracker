@@ -1,0 +1,115 @@
+(ns jktt.qt-kimai-test
+  "KIMAI-TESTING.md's interactive scenarios through the jktt-qt window against
+  a live Kimai: the real service (libcurl, the saved configuration), driven
+  as a user would, every step checked against the server's own state. Run by
+  scripts/kimai-gui-e2e.sh, which configures a disposable config first."
+  (:require [clojure.string :as str]
+            [glimmer-qt.automation :as a]
+            [glimmer-qt.core :as qt]
+            [jktt.app :as app]
+            [jktt.chrono :as chrono]
+            [jktt.config :as config]
+            [jktt.curl :as curl]
+            [jktt.qt :as tracker])
+  (:include "cstdlib"))
+
+(defonce results (atom {:pass 0 :fail 0}))
+
+(defn- check [label expected actual]
+  (if (= expected actual)
+    (do (swap! results update :pass inc) (println "PASS" label))
+    (do (swap! results update :fail inc)
+        (println "FAIL" label "\n     expected:" (pr-str expected) "\n       actual:" (pr-str actual)))))
+
+(defn- wait [label pred] [:wait label pred])
+
+(defn- run-steps! [steps attempt]
+  (if-let [[step & more] (seq steps)]
+    (qt/later! 50 (fn []
+                    (if (vector? step)
+                      (let [[_ label pred] step]
+                        (cond (pred) (run-steps! more 0)
+                              (< attempt 300) (run-steps! steps (inc attempt))
+                              :else (do (check (str "in time: " label) true false) (run-steps! more 0))))
+                      (do (step) (run-steps! more 0)))))
+    (qt/later! qt/quit!)))
+
+(defn -main [out-dir & _]
+  (let [svc (app/service (app/registry curl/send!) (config/default-store))
+        server #(app/snapshot svc 50)
+        running #(:running (server))
+        mine (fn [description] (first (filter #(= description (:description %)) (:entries (server)))))
+        status-is (fn [text] #(= text (a/text "status")))
+        shot (fn [name] (fn [] (a/screenshot! (str out-dir "/" name ".png"))))
+        continued (atom nil)]
+    (tracker/run-tracker
+     svc :auto-quit-ms 120000
+     :on-ready
+     (fn []
+      (run-steps!
+       [(wait "the first snapshot" (status-is ""))
+        (fn [] (check "K03 idle with no timer" ["Start" nil] [(a/text "start-stop") (running)]))
+        (shot "jktt-qt-idle")
+
+        (fn [] (a/type! "description" "jktt-qt E2E"))
+        (fn [] (a/choose! "project" 1))
+        (wait "the project's activities" (fn [] (= "No task" (a/text "task"))))
+        (fn [] (check "K02 the fixture project is offered" "E2E Project" (a/text "project")))
+        (fn [] (a/choose! "task" 1))
+        (fn [] (check "K02 the fixture activity is offered" "E2E Activity" (a/text "task")))
+        (shot "jktt-qt-form")
+        (fn [] (a/click! "start-stop"))
+        (wait "the start" (status-is "Starting timer complete."))
+        (fn [] (check "K04 Kimai has the form's timesheet"
+                      ["jktt-qt E2E" "1" "1"]
+                      ((juxt :description :project-id :task-id) (running))))
+        (fn [] (check "K04 the window shows it running" "Stop" (a/text "start-stop")))
+        (shot "jktt-qt-running")
+
+        (fn [] (a/type! "description" "jktt-qt E2E updated"))
+        (fn [] (a/click! "save"))
+        (wait "the save" (status-is "Saving timer complete."))
+        (fn [] (check "K06 the update persisted" "jktt-qt E2E updated" (:description (running))))
+        (shot "jktt-qt-saved")
+
+        (fn [] (a/click! "start-stop"))
+        (wait "the stop" (status-is "Stopping timer complete."))
+        (fn [] (check "K07 no timer runs in Kimai" nil (running)))
+        (fn [] (check "K07 the stopped entry is listed" true (some? (mine "jktt-qt E2E updated"))))
+        (shot "jktt-qt-stopped")
+
+        (fn [] (a/click! (str "continue-" (:id (mine "jktt-qt E2E updated")))))
+        (wait "the continue" (status-is "Continuing entry complete."))
+        (fn [] (let [r (running)]
+                 (reset! continued (:id r))
+                 (check "K08 Kimai has a copy running" ["jktt-qt E2E updated" "1" "1"]
+                        ((juxt :description :project-id :task-id) r))))
+        (shot "jktt-qt-continued")
+        (fn [] (a/click! "start-stop"))
+        (wait "the second stop" (status-is "Stopping timer complete."))
+
+        (fn [] (a/click! (str "delete-" @continued)))
+        (wait "the delete" (status-is "Deleting entry complete."))
+        (fn [] (check "K09 the continued entry is gone from Kimai" []
+                      (filterv #(= @continued (:id %)) (:entries (server)))))
+        (shot "jktt-qt-deleted")
+
+        (fn [] (a/choose! "project" 0))
+        (fn [] (a/click! "start-stop"))
+        (wait "an error" #(str/starts-with? (a/text "status") "Error: "))
+        (fn [] (check "K11 starting without a project is refused"
+                      "Error: start timer: Kimai requires a numeric project ID: ID is required"
+                      (a/text "status")))
+        (fn [] (check "K11 and nothing runs" nil (running)))
+        (shot "jktt-qt-error")
+
+        (fn [] (a/click! "refresh"))
+        (wait "a refresh" (status-is ""))
+        (fn [] (check "K10 the window's today total matches Kimai's"
+                      (str "Today: " (chrono/format-clock (:today (server))))
+                      (a/text "today")))
+        (shot "jktt-qt-refreshed")]
+       0))))
+  (let [{:keys [pass fail]} @results]
+    (println (str fail " failure(s), " pass " passed"))
+    (cpp/exit (if (pos? fail) 1 0))))

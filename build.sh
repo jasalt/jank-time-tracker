@@ -4,6 +4,7 @@
 #   ./build.sh                  both
 #   ./build.sh cli | qt         one
 #   ./build.sh smoke            the desktop smoke test (target/jktt-qt-smoke)
+#   ./build.sh kimai-gui        the desktop Kimai test (target/jktt-qt-kimai)
 # Env: JANK (jank executable, default: jank on PATH), OPT (default: 2),
 #      GLIMMER (jankyard checkout holding glimmer and glimmer-qt, default:
 #      ../jankyard)
@@ -54,4 +55,8 @@ fi
 
 if [[ $what == smoke ]]; then
   qt_build jktt.qt-smoke-test jktt-qt-smoke src:test
+fi
+
+if [[ $what == kimai-gui ]]; then
+  qt_build jktt.qt-kimai-test jktt-qt-kimai src:test
 fi
