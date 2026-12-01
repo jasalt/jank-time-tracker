@@ -51,14 +51,22 @@
   (is (= {:exit 1 :out "" :err "Error: no timer is currently running\n"} (run (env []) "stop"))))
 
 (deftest start-update-stop
-  (let [e (env [])]
+  (let [e (env [])
+        reads (atom 0)
+        b (fake/backend (:state e))
+        e (assoc-in e [:svc :backends]
+                    (constantly (assoc b :current-timer (fn [ws user]
+                                                         (swap! reads inc)
+                                                         ((:current-timer b) ws user)))))]
     (is (= "started e100\n" (:out (run e "start" "--description" "Work" "-project=p1" "--task" "t1"
                                        "--billable" "--tags" "a, b,"))))
     (is (= {:description "Work" :project-id "p1" :task-id "t1" :billable true :tags ["a" "b"]}
            (select-keys (get-in @(:state e) [:entries "e100"])
                         [:description :project-id :task-id :billable :tags])))
-    (testing "update replaces only the flags given"
+    (swap! (:state e) assoc :failures {:projects "not needed" :recent-entries "not needed"})
+    (testing "update replaces only the flags given, without fetching a snapshot"
       (is (= "updated e100\n" (:out (run e "update" "--description" "More"))))
+      (is (= 1 @reads) "the patch targets the same timer it read")
       (is (= ["More" "p1" "t1" true ["a" "b"]]
              ((juxt :description :project-id :task-id :billable :tags)
               (get-in @(:state e) [:entries "e100"]))))

@@ -55,7 +55,7 @@
                        :load-seq 0 :task-seq 0})
         now (r/atom ((get-in svc [:clock :now])))
         zone (get-in svc [:clock :zone])
-        input (fn [] (assoc (:form @state) :tags nil))
+        input (fn [] (:form @state))
 
         set-busy! (fn [message] (swap! state assoc :busy true :status message))
         set-error! (fn [message] (swap! state assoc :status (vm/error-status message)))

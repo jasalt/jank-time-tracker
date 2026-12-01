@@ -43,7 +43,7 @@
     (let [started (app/start s {:description "work" :project-id "p1" :tags ["k"]})]
       (is (= now (:start started)))
       (testing "an update without tags keeps the entry's"
-        (is (= ["k"] (:tags (app/update-running s {:description "more" :project-id "p1"})))))
+        (is (= ["k"] (:tags (app/update-running s {:description "more" :project-id "p1" :tags nil})))))
       (is (= "more" (:description (:running (app/snapshot s 30)))))
       (is (= now (:end (app/stop s)))))))
 

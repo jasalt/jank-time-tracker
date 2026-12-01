@@ -264,17 +264,9 @@ Configuration is shared with gtt: ${XDG_CONFIG_HOME:-~/.config}/gtt/config.json
                :task-id (get f "task" "") :billable (get f "billable" false)
                :tags (split-csv (get f "tags" ""))}]
     (if update?
-      ;; only the flags given replace fields of the running entry
-      (let [current (or (:running (app/snapshot svc 1))
-                        (throw (ex-info "no timer is currently running" {:kind :no-running-timer})))
-            pick (fn [flag k] (if (contains? f flag) (get input k) (get current k)))]
-        (mutation "updated"
-                  (app/update-running svc {:description (pick "description" :description)
-                                           :project-id (pick "project" :project-id)
-                                           :task-id (pick "task" :task-id)
-                                           :billable (pick "billable" :billable)
-                                           :tags (pick "tags" :tags)})
-                  json?))
+      (let [fields {"description" :description "project" :project-id "task" :task-id
+                    "billable" :billable "tags" :tags}]
+        (mutation "updated" (app/update-running svc (select-keys input (map fields (keys f)))) json?))
       (mutation "started" (app/start svc input) json?))))
 
 (defn- continue-command [svc args json?]

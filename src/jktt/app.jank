@@ -135,12 +135,13 @@
     (wrap "stop timer" ((:stop-timer b) workspace-id user-id current (now svc)))))
 
 (defn update-running
-  "Replace the running entry's fields with `input`; nil :tags keeps its tags."
-  [svc input]
-  (validate! input)
+  "Patch the timer fetched for this update; omitted fields and nil tags keep their values."
+  [svc patch]
   (let [[b {:keys [workspace-id] :as config}] (session svc)
         current (current! b config)
-        input (cond-> input (nil? (:tags input)) (assoc :tags (:tags current)))]
+        input (merge (select-keys current [:description :project-id :task-id :billable :tags])
+                     (if (nil? (:tags patch)) (dissoc patch :tags) patch))]
+    (validate! input)
     (wrap "update running timer"
           ((:update-running-timer b) workspace-id (:id current) (:start current) input))))
 
