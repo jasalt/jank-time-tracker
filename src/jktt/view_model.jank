@@ -1,0 +1,73 @@
+(ns jktt.view-model
+  "Toolkit-independent rules of the desktop tracker, so labels, selections and
+  what is enabled are tested without a display."
+  (:require [clojure.string :as str]
+            [jktt.chrono :as chrono]
+            [jktt.domain :as d]))
+
+(def no-project "No project")
+(def no-task "No task")
+(def loading-tasks "Loading tasks…")
+
+(defn short-id [id] (apply str (take 8 (seq (or id "")))))
+
+(defn project-label [{:keys [name client-name]}]
+  (if (str/blank? client-name) name (str name " (" client-name ")")))
+
+(defn- options
+  "[{:label :id}], the empty choice first; repeated labels get a short ID."
+  [none labels ids]
+  (first (reduce (fn [[options used] [label id]]
+                   (let [label (if (used label) (str label " · " (short-id id)) label)]
+                     [(conj options {:label label :id id}) (conj used label)]))
+                 [[{:label none :id ""}] #{none}]
+                 (map vector labels ids))))
+
+(defn project-options [projects]
+  (options no-project (map project-label projects) (map :id projects)))
+
+(defn task-options [tasks]
+  (options no-task (map :name tasks) (map :id tasks)))
+
+(defn index-of
+  "The option index for `id`, or 0 (the empty choice) when absent."
+  [options id]
+  (or (when (seq id) (first (keep-indexed (fn [i o] (when (= id (:id o)) i)) options))) 0))
+
+(defn entry-title [{:keys [description]}]
+  (if (str/blank? description) "(No description)" description))
+
+(defn entry-context
+  "The project label of an entry, or a short project ID when unknown."
+  [projects {:keys [project-id]}]
+  (if-let [project (first (filter #(= project-id (:id %)) projects))]
+    (project-label project)
+    (if (str/blank? project-id) no-project (str "Project " (short-id project-id)))))
+
+(defn entry-metadata
+  "`Mon Jan 02, 3:04 PM · 01:00:00`."
+  [entry now zone]
+  (str (if (:start entry) (chrono/format-friendly zone (:start entry)) "")
+       " · " (chrono/format-clock (d/elapsed entry now))))
+
+(defn controls
+  "What the view enables. While busy everything is off; saving needs a running
+  timer and a task needs a selected project."
+  [running? busy? project-selected?]
+  {:primary-is-stop running?
+   :primary-enabled (not busy?)
+   :save-enabled (and running? (not busy?))
+   :inputs-enabled (not busy?)
+   :task-enabled (and (not busy?) project-selected?)
+   :refresh-enabled (not busy?)
+   :entry-actions-enabled (not busy?)})
+
+(defn completed-status
+  "`Starting timer…` → `Starting timer complete.`"
+  [in-progress]
+  (str (if (str/ends-with? in-progress "…")
+         (subs in-progress 0 (- (count in-progress) (count "…")))
+         in-progress)
+       " complete."))
+
+(defn error-status [message] (str "Error: " message))
