@@ -252,6 +252,12 @@
   (reset! now ((get-in svc [:clock :now])))
   (qt/later! 1000 #(tick! ctx)))
 
+(defn show-error!
+  "Say in the status line what a handler threw, and leave the busy state, so
+  the window carries on."
+  [{:keys [state]} e]
+  (swap! state assoc :busy false :status (vm/error-status (or (ex-message e) (pr-str e)))))
+
 (defn- actions
   "tracker-view's handlers over `ctx`. Each calls its action through the var,
   so a redefinition applies on the next use; the map is made once, so the
@@ -294,16 +300,19 @@
 
 (defn run-tracker
   "Open the tracker window over `svc` and run until it closes. `opts` go to
-  glimmer.core/run; an :on-ready runs after the first load starts."
+  glimmer.core/run; an :on-ready runs after the first load starts. A handler
+  that throws is reported in the status line (show-error!), then passed to
+  an :on-error, if there is one."
   [svc & {:as opts}]
   (let [ctx (tracker svc)
-        on-ready (:on-ready opts)]
+        {:keys [on-ready on-error]} opts]
     (reset! current ctx)
     (try
       (apply ui/run #(root ctx)
              (mapcat identity (merge {:title window-title :width 850 :height 720}
                                      opts
-                                     {:on-ready #(do (start! ctx) (when on-ready (on-ready)))})))
+                                     {:on-ready #(do (start! ctx) (when on-ready (on-ready)))
+                                      :on-error #(do (show-error! ctx %) (when on-error (on-error %)))})))
       (finally
         (compare-and-set! current ctx nil)))))
 

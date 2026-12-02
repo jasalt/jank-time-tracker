@@ -89,8 +89,9 @@ next click, with no reload. `@jktt.qt/current` is the running tracker's
 context (`:state`, `:now`, `:svc`). The **Refresh** button reloads provider
 data, not code. Closing the window ends the development process.
 
-- A handler that throws doesn't end the session: the window keeps running,
-  the exception is printed and `@jktt.gui-dev/last-error` holds it.
+- A handler that throws doesn't end the session: the window keeps running
+  and shows the error in its status line, as `jktt-qt` does too. gui-dev also
+  prints the exception, and `@jktt.gui-dev/last-error` holds it.
 - jank has no `load-file` (or `load-string`), so `brepl -f` fails. Send the
   forms you changed on stdin instead: `brepl < edit.jank`, with
   `(in-ns 'jktt.qt)` as its first form. Not the whole of `qt.jank`: over
@@ -164,9 +165,9 @@ jktt.clockify, jktt.kimai, jktt.config, jktt.curl ──→ jktt.domain, jktt.ht
   (against a local python3 server), Clockify and Kimai contracts (against an
   in-memory transport), use cases and CLI (against an in-memory provider), and
   the view model.
-- `./run-smoke`: 28 assertions through the real window over the in-memory
-  provider: loading, the form, start, save, stop, continue, delete, an error
-  and refresh, with screenshots in `target/screenshots`.
+- `./run-smoke`: 30 assertions through the real window over the in-memory
+  provider: loading, the form, start, save, stop, continue, delete, an error,
+  refresh and a handler that throws, with screenshots in `target/screenshots`.
 - The latest Kimai run, [`test-results/2026-12-01T18-50-42Z`](test-results/2026-12-01T18-50-42Z/README.md):
   CLI 33/33, window 13/13 against Kimai 2.69.
 

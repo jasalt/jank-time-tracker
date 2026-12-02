@@ -113,7 +113,11 @@
         ;; Click in the same event turn, before the busy render disables Start.
         (fn [] (a/click! "refresh") (a/click! "start-stop"))
         (wait "a refresh" (status-is ""))
-        (fn [] (check "load excluded the mutation" nil (running state)))]
+        (fn [] (check "load excluded the mutation" nil (running state)))
+
+        (fn [] (qt/later! (fn [] (throw (ex-info "a handler bug" {})))))
+        (wait "a handler's error in the status line" (status-is "Error: a handler bug"))
+        (fn [] (check "and the window carries on" "Start" (a/text "start-stop")))]
        0)))
   (let [{:keys [pass fail]} @results]
     (println "----")
