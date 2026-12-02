@@ -15,7 +15,7 @@
 
 (defn- env-value
   ;; Not inside a fn named getenv: jank's generated C++ names a fn's reference
-  ;; to itself after the fn, which shadows the C function.
+  ;; to itself after the fn, which shadows the C function (jank #1186).
   [name]
   (let [value (cpp/getenv (str name))]
     (when-not (cpp/== value cpp/nullptr)
