@@ -100,9 +100,10 @@ data, not code. Closing the window ends the development process.
 - jank's nREPL captures the process's stdout and stderr while an eval runs, so
   whatever any thread prints meanwhile (the GUI thread included) arrives in
   that eval's response, not in the terminal.
-- `(require 'glimmer-qt.reflect)` enables `:qt/ClassName` tags in the running
-  window (see glimmer-qt's README), and `glimmer-qt.widget/register!` adds a
-  tag of your own; neither needs a restart.
+- Any Qt widget class listed in glimmer-qt's `reflect.hpp` is a tag
+  (`:qt/QSpinBox`, ...), and every tag takes its class's properties and
+  signals (see glimmer-qt's README). `glimmer-qt.widget/register!` adds a tag
+  of your own from the REPL, without a restart.
 - gui-dev loads compiled modules from `target/_cache`, which only AOT builds
   write. After changing glimmer, glimmer-qt or `src/`, run `./build.sh qt`
   first: otherwise the JIT compiles every changed module at startup, which
