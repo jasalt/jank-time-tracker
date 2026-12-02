@@ -190,14 +190,15 @@ What it took, as of jank 0.1-alpha:
   to be computed in 64 bits.
 - **No protocols or records**: backends and stores are maps of functions.
 - **Strings index bytes**: `count`, `nth` and `subs` see UTF-8 bytes; display
-  widths walk `seq`, and URL escaping is C++.
+  widths walk `seq`, and URL escaping reads the bytes through a `std::string`
+  (`nth` gives 0 for a non-ASCII byte).
 - **Three kinds of exception**: thrown values (`object_ref`), jank's runtime
   errors (`jank.error_ref`) and C++ exceptions, which is also how
   `clojure.data.json` reports malformed text. Whatever must not escape catches
   all three; an exception escaping a `future` ends the process, and one
   escaping `-main` exits 0, so `-main` exits explicitly.
-- **Unported core functions**: `flush` (output is written through C++),
-  `(deref x ms fallback)` (glimmer implements it), `instance?`.
+- **Unported core functions**: `flush` (output is written with C's `fputs`
+  and `fflush`), `(deref x ms fallback)` (glimmer implements it), `instance?`.
 - **cpp-httplib can't be used header-only**: jank compiles with
   `-femulated-tls` and `httplib.h` inlines `std::call_once`, whose thread
   locals live in libstdc++. libcurl's C API has no such problem.
