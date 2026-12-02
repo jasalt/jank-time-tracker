@@ -85,6 +85,22 @@ The existing root calls the new view with the same form state, handlers and
 clock. The **Refresh** button reloads provider data, not code. Closing the
 window ends the development process.
 
+- A handler that throws doesn't end the session: the window keeps running,
+  the exception is printed and `@jktt.gui-dev/last-error` holds it.
+- jank has no `load-file`, so `brepl -f` fails. Send a file of forms on stdin
+  instead: `brepl < edit.jank`, with `(in-ns 'jktt.qt)` as its first form.
+- jank's nREPL captures the process's stdout and stderr while an eval runs, so
+  whatever any thread prints meanwhile (the GUI thread included) arrives in
+  that eval's response, not in the terminal.
+- `(require 'glimmer-qt.reflect)` enables `:qt/ClassName` tags in the running
+  window (see glimmer-qt's README), and `glimmer-qt.widget/register!` adds a
+  tag of your own; neither needs a restart.
+- gui-dev loads compiled modules from `target/_cache`, which only AOT builds
+  write. After changing glimmer, glimmer-qt or `src/`, run `./build.sh qt`
+  first: otherwise the JIT compiles every changed module at startup, which
+  took about 2.5 minutes to the nREPL port here for all of glimmer and
+  glimmer-qt, against about 15 seconds from a warm cache.
+
 ### REPL connection from Lima VM host
 
 From the **host**, open a Wayland-forwarded shell:

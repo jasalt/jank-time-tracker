@@ -1,6 +1,7 @@
 (ns jktt.gui-dev
   "Interactive Qt tracker with disposable fixture data and a local nREPL."
   (:require [jank.nrepl.server.core :as repl]
+            [glimmer-qt.core :as qt-core]
             [jktt.app :as app]
             [jktt.chrono :as chrono]
             [jktt.config :as config]
@@ -22,8 +23,18 @@
   (reset! state @(seed))
   nil)
 
+(defonce ^{:doc "What the last failing handler threw, for the REPL."} last-error (atom nil))
+
+(defn- report-error
+  "Keep the window running when a handler throws: print it and keep it in
+  last-error."
+  [e]
+  (reset! last-error e)
+  (qt-core/print-error e))
+
 (defn -main [& _]
   (when-let [err @(repl/background-main)] (throw err))
   (qt/run-tracker (app/service (fn [_] (fake/backend state)) (config/memory-store fake/config))
-                  :title "Jank Time Tracker — Fixtures")
+                  :title "Jank Time Tracker — Fixtures"
+                  :on-error report-error)
   (cpp/exit 0))
