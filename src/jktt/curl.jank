@@ -1,22 +1,62 @@
 (ns jktt.curl
-  "The libcurl transport (see jktt.http): 30 s timeout, 8 MiB response cap."
-  (:require [clojure.string :as str])
-  (:include "jktt/curl.hpp"))
+  "The libcurl transport (see jktt.http): 30 s timeout, 8 MiB response cap. A
+  fresh handle per request: nothing is pooled, so a connection the server
+  closed is never reused. libcurl writes the body with its default fwrite into
+  an open_memstream buffer, so it needs no write callback, which jank couldn't
+  give it: a jank fn can't be made a C function pointer."
+  (:include "curl/curl.h" "cstdio" "cstdlib" "cstring" "string"))
 
 (def timeout-seconds 30)
+
+(def ^:private max-response-bytes 8388608)
 
 (defn send!
   "Performs one request; see jktt.http for its shape."
   [{:keys [method url headers body]}]
-  (let [r (cpp/jktt.http_send (cpp/cast cpp/std.string method)
-                              (cpp/cast cpp/std.string url)
-                              (cpp/cast cpp/std.string
-                                        (apply str (for [[k v] headers] (str k ": " v "\n"))))
-                              (some? body)
-                              (cpp/cast cpp/std.string (or body ""))
-                              (cpp/cast cpp/long timeout-seconds))
-        error (str (.-error r))]
-    (when (seq error)
-      (throw (ex-info (str "perform request: " method " " url ": " error)
-                      {:kind :request-failed})))
-    {:status (.-status r) :body (str (.-body r))}))
+  (let [failed #(ex-info (str "perform request: " method " " url ": " %) {:kind :request-failed})
+        curl (cpp/curl_easy_init)]
+    (when (cpp/== curl cpp/nullptr)
+      (throw (failed "cannot create a libcurl handle")))
+    (let [method* (cpp/cast cpp/std.string method)
+          url* (cpp/cast cpp/std.string url)
+          body* (cpp/cast cpp/std.string (or body ""))
+          header-list (loop [list (cpp/unsafe-cast (:* cpp/curl_slist) cpp/nullptr)
+                             headers (seq headers)]
+                        (if headers
+                          (let [[k v] (first headers)]
+                            (recur (cpp/curl_slist_append list (str k ": " v)) (next headers)))
+                          list))
+          errors (cpp/new (:array char 256))
+          buffer (cpp/unsafe-cast (:* char) cpp/nullptr)
+          size (cpp/size_t)
+          sink (cpp/open_memstream (cpp/& buffer) (cpp/& size))]
+      ;; variadic: every value has its C type
+      (cpp/curl_easy_setopt curl cpp/CURLOPT_URL (.c_str url*))
+      (cpp/curl_easy_setopt curl cpp/CURLOPT_CUSTOMREQUEST (.c_str method*))
+      (cpp/curl_easy_setopt curl cpp/CURLOPT_HTTPHEADER header-list)
+      (cpp/curl_easy_setopt curl cpp/CURLOPT_USERAGENT "jktt/0.1")
+      (cpp/curl_easy_setopt curl cpp/CURLOPT_TIMEOUT (cpp/cast cpp/long timeout-seconds))
+      (cpp/curl_easy_setopt curl cpp/CURLOPT_NOSIGNAL (cpp/cast cpp/long 1))
+      (cpp/curl_easy_setopt curl cpp/CURLOPT_ERRORBUFFER errors)
+      (cpp/curl_easy_setopt curl cpp/CURLOPT_WRITEDATA sink)
+      (cpp/curl_easy_setopt curl cpp/CURLOPT_MAXFILESIZE_LARGE
+                            (cpp/cast cpp/curl_off_t max-response-bytes))
+      (when body
+        (cpp/curl_easy_setopt curl cpp/CURLOPT_POSTFIELDSIZE_LARGE (cpp/cast cpp/curl_off_t (.size body*)))
+        (cpp/curl_easy_setopt curl cpp/CURLOPT_POSTFIELDS (.c_str body*)))
+      (let [code (cpp/curl_easy_perform curl)
+            status (cpp/long)]
+        (cpp/curl_easy_getinfo curl cpp/CURLINFO_RESPONSE_CODE (cpp/& status))
+        (cpp/fclose sink)
+        (let [text (str (cpp/std.string. buffer size))
+              error (cond
+                      (cpp/== code cpp/CURLE_OK) nil
+                      (cpp/== code cpp/CURLE_FILESIZE_EXCEEDED) "response exceeds 8 MiB"
+                      (pos? (cpp/strlen errors)) (str errors)
+                      :else (str (cpp/curl_easy_strerror code)))]
+          (cpp/free buffer)
+          (cpp/curl_slist_free_all header-list)
+          (cpp/curl_easy_cleanup curl)
+          (when error
+            (throw (failed error)))
+          {:status status :body text})))))

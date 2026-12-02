@@ -154,7 +154,7 @@ jktt.clockify, jktt.kimai, jktt.config, jktt.curl ──→ jktt.domain, jktt.ht
 | `src/jktt/chrono.jank`, `native.hpp` | Timestamps and local days, in C++ (see below) |
 | `src/jktt/app.jank` | The use cases. A service is a backend factory, a config store and a clock |
 | `src/jktt/clockify.jank`, `kimai.jank` | The providers, each a map of functions over a transport |
-| `src/jktt/http.jank`, `curl.jank`, `curl.hpp` | Requests and errors; the libcurl transport (30 s timeout, 8 MiB cap) |
+| `src/jktt/http.jank`, `curl.jank` | Requests and errors; the libcurl transport (30 s timeout, 8 MiB cap), calling libcurl from jank |
 | `src/jktt/config.jank` | Configuration file and environment overrides |
 | `src/jktt/cli.jank` | The `jktt` commands |
 | `src/jktt/view_model.jank` | Toolkit-independent view rules: option labels, entry text, enablement, status lines |
@@ -162,7 +162,7 @@ jktt.clockify, jktt.kimai, jktt.config, jktt.curl ──→ jktt.domain, jktt.ht
 
 ## Testing
 
-- `./run-tests`: 51 tests, 198 assertions. Time, config, JSON transport
+- `./run-tests`: 51 tests, 202 assertions. Time, config, JSON transport
   (against a local python3 server), Clockify and Kimai contracts (against an
   in-memory transport), use cases and CLI (against an in-memory provider), and
   the view model.
