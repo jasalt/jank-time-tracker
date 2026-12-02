@@ -1,24 +1,14 @@
 #pragma once
 
-/* jktt's calendar arithmetic, and a test helper. The arithmetic lives here
- * rather than in jank: jank multiplies two integers that both fit in 32 bits
- * with 32-bit arithmetic, so (* 1000 seconds) overflows for any current epoch.
- * Instants cross into jank as 64-bit milliseconds since the Unix epoch, which
- * are large enough that jank's additions and subtractions on them are 64-bit.
- * See docs/boundary.md. */
+/* jktt's calendar arithmetic. It lives here rather than in jank: jank
+ * multiplies two integers that both fit in 32 bits with 32-bit arithmetic, so
+ * (* 1000 seconds) overflows for any current epoch. Instants cross into jank as
+ * 64-bit milliseconds since the Unix epoch, which are large enough that jank's
+ * additions and subtractions on them are 64-bit. See docs/boundary.md. */
 
-#include <cerrno>
-#include <chrono>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <ctime>
-#include <fcntl.h>
-#include <filesystem>
-#include <fstream>
 #include <string>
-#include <sys/stat.h>
-#include <unistd.h>
 
 namespace jktt
 {
@@ -172,11 +162,5 @@ namespace jktt
                     tm.tm_hour < 12 ? "AM" : "PM");
     }
     return buffer;
-  }
-
-  inline int file_mode(std::string const &path)
-  {
-    struct stat st{};
-    return ::stat(path.c_str(), &st) == 0 ? static_cast<int>(st.st_mode & 0777) : -1;
   }
 }

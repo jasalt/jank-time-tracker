@@ -3,10 +3,17 @@
             [clojure.test :refer [deftest is testing]]
             [jktt.chrono :as chrono]
             [jktt.config :as config])
-  (:include "jktt/native.hpp"))
+  (:include "filesystem" "string"))
 
 (defn- temp-dir []
   (str (or (config/getenv "TMPDIR") "/tmp") "/jktt-config-test-" (chrono/now-ms)))
+
+(defn- mode
+  "The permission bits of the file at `path`."
+  [path]
+  ;; cpp/cast refuses std::filesystem::perms to int
+  (bit-and 511 (cpp/unsafe-cast cpp/int (.permissions (cpp/std.filesystem.status
+                                                        (cpp/std.filesystem.path. (cpp/cast cpp/std.string path)))))))
 
 (def kimai {:provider "kimai" :server-url "https://kimai.example" :api-key "token"
             :user-id "1" :workspace-id "default" :workspace-name "Kimai @ kimai.example"})
@@ -17,10 +24,8 @@
     (is (= {} ((:load store))) "a missing file is an empty config")
     ((:save store) kimai)
     (is (= kimai ((:load store))))
-    (is (= 384 (cpp/jktt.file_mode (cpp/cast cpp/std.string (str dir "/gtt/config.json"))))
-        "mode 0600")
-    (is (= 448 (cpp/jktt.file_mode (cpp/cast cpp/std.string (str dir "/gtt"))))
-        "directory mode 0700")))
+    (is (= 384 (mode (str dir "/gtt/config.json"))) "mode 0600")
+    (is (= 448 (mode (str dir "/gtt"))) "directory mode 0700")))
 
 (deftest saves-do-not-share-a-staging-file
   (let [path (str (temp-dir) "/shared/config.json")
