@@ -1,6 +1,8 @@
 (ns jktt.chrono-test
   (:require [clojure.test :refer [deftest is testing]]
-            [jktt.chrono :as chrono]))
+            [jktt.chrono :as chrono]
+            [jktt.config :as config])
+  (:include "cstdlib" "ctime"))
 
 ;; 2026-01-02T03:04:05Z
 (def t 1767323045000)
@@ -18,6 +20,23 @@
     (is (nil? (chrono/parse-timestamp nil)))
     (is (nil? (chrono/parse-timestamp "yesterday")))
     (is (nil? (chrono/parse-timestamp "2026-13-02T03:04:05Z")))))
+
+(deftest fractions-and-rejects
+  (is (= (+ t 500) (chrono/parse-timestamp "2026-01-02T03:04:05.5Z")))
+  (is (= (+ t 123) (chrono/parse-timestamp "2026-01-02T03:04:05.1239Z")))
+  (is (= t (chrono/parse-timestamp " 2026-01-02T03:04:05Z\t")))
+  (is (nil? (chrono/parse-timestamp "2026-01-02T03:04:05.Z")))
+  (is (nil? (chrono/parse-timestamp "2026-01-02T03:04:05Z junk")))
+  (is (nil? (chrono/parse-timestamp "2026-01-02T24:04:05Z"))))
+
+(deftest beyond-32-bit-seconds
+  ;; past 2038, where seconds since the epoch no longer fit in 32 bits
+  (is (= 2222166896000 (chrono/parse-timestamp "2040-06-01T12:34:56Z")))
+  (is (= "2040-06-01T12:34:56Z" (chrono/format-utc 2222166896000))))
+
+(deftest before-the-epoch
+  (is (= "1969-12-31T23:59:58.500Z" (chrono/format-utc -1500)))
+  (is (= -1500 (chrono/parse-timestamp "1969-12-31T23:59:58.500Z"))))
 
 (deftest formats-timestamps
   (is (= "2026-01-02T03:04:05Z" (chrono/format-utc t)))
@@ -44,11 +63,33 @@
     (is (< t end))
     (is (<= 82800000 (- end start) 90000000))))
 
+(defn- with-tz
+  "Run `f` with libc's local zone set from TZ string `tz`."
+  [tz f]
+  (let [old (config/getenv "TZ")]
+    (cpp/setenv "TZ" tz 1)
+    (cpp/tzset)
+    (try
+      (f)
+      (finally
+        (if old (cpp/setenv "TZ" old 1) (cpp/unsetenv "TZ"))
+        (cpp/tzset)))))
+
+(deftest local-days-across-dst
+  ;; Helsinki's rules: summer time from 2026-03-29 03:00 to 2026-10-25 04:00
+  (with-tz "EET-2EEST,M3.5.0/3,M10.5.0/4"
+    #(do
+       (is (= [1774735200000 1774818000000] (chrono/day-bounds :local 1774771200000)) "23 hours")
+       (is (= [1792875600000 1792965600000] (chrono/day-bounds :local 1792900000000)) "25 hours")
+       (is (= 10800 (chrono/offset-at :local 1774818000000)))
+       (is (= "2026-03-30T00:00:00+03:00" (chrono/format-offset :local 1774818000000))))))
+
 (deftest display-formats
   (is (= "2026-01-02 05:04" (chrono/format-minutes {:offset 7200} t)))
   (is (= "Fri Jan 02, 5:04 AM" (chrono/format-friendly {:offset 7200} t)))
   (is (= "Fri Jan 02, 3:04 PM" (chrono/format-friendly {:offset 43200} t)))
-  (is (= "Fri Jan 02, 12:04 PM" (chrono/format-friendly {:offset 32400} t))))
+  (is (= "Fri Jan 02, 12:04 PM" (chrono/format-friendly {:offset 32400} t)))
+  (is (= "Sat Jan 03, 12:04 AM" (chrono/format-friendly {:offset 75600} t))))
 
 (deftest clock
   (is (= "00:00:00" (chrono/format-clock 0)))
