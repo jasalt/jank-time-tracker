@@ -47,6 +47,13 @@
       (testing "statuses come back for the adapter to judge"
         (is (= {:status 404 :body "GET"} (curl/send! {:method "GET" :url (str server "/status/404")})))
         (is (= {:status 204 :body ""} (curl/send! {:method "DELETE" :url (str server "/empty/204")}))))
+      (testing "a response over 8 MiB is refused, announced or streamed"
+        (doseq [path ["/big/8388609" "/stream/8388609"]]
+          (is (re-find #": response exceeds 8 MiB$"
+                       (try (curl/send! {:method "GET" :url (str server path)}) ""
+                            (catch cpp/jank.runtime.object_ref e (ex-message e)))))))
+      (testing "and 8 MiB itself arrives"
+        (is (= 8388608 (count (:body (curl/send! {:method "GET" :url (str server "/big/8388608")}))))))
       (testing "a failed exchange throws"
         (is (re-find #"^perform request: GET http://127\.0\.0\.1:1/: "
                      (try (curl/send! {:method "GET" :url "http://127.0.0.1:1/"}) ""

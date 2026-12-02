@@ -1,5 +1,6 @@
 """A local HTTP server for the transport test: /status/N answers status N with
-the request's method in the body, /empty/N answers N with no body, and every
+the request's method in the body, /empty/N answers N with no body, /big/N
+answers N bytes, /stream/N the same without a Content-Length, and every
 other path echoes the request as JSON. Prints its port, then serves."""
 import http.server
 import json
@@ -15,6 +16,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(int(parts[1]), self.command.encode())
         elif parts[0] == "empty":
             self.reply(int(parts[1]), b"")
+        elif parts[0] == "big":
+            self.reply(200, b"x" * int(parts[1]))
+        elif parts[0] == "stream":
+            # HTTP/1.0 with no Content-Length: the body ends when the connection does
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"x" * int(parts[1]))
         else:
             echo = {"method": self.command, "path": self.path, "body": body,
                     "headers": {k.lower(): v for k, v in self.headers.items()}}
