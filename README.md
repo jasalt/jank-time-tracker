@@ -152,7 +152,7 @@ jktt.clockify, jktt.kimai, jktt.config, jktt.curl ──→ jktt.domain, jktt.ht
 | Path | Role |
 | --- | --- |
 | `src/jktt/domain.jank` | Entries, projects and config as plain maps; running, elapsed, today's total |
-| `src/jktt/chrono.jank`, `native.hpp` | Timestamps and local days, in C++ (see below) |
+| `src/jktt/chrono.jank` | Timestamps and local days, through libc's `gmtime_r`, `localtime_r`, `mktime` and `strftime` |
 | `src/jktt/app.jank` | The use cases. A service is a backend factory, a config store and a clock |
 | `src/jktt/clockify.jank`, `kimai.jank` | The providers, each a map of functions over a transport |
 | `src/jktt/http.jank`, `curl.jank` | Requests and errors; the libcurl transport (30 s timeout, 8 MiB cap), calling libcurl from jank |
@@ -185,9 +185,10 @@ the garbage-collected heap filled while `clojure.core` loads.
 What it took, as of jank 0.1-alpha:
 
 - **Integer arithmetic is 32-bit when both operands fit in 32 bits**, boxed or
-  not: `(* 1000 1764000000)` overflows. All calendar arithmetic is C++, and
-  jank code only adds and subtracts epoch milliseconds, which are wide enough
-  to be computed in 64 bits.
+  not: `(* 1000 1764000000)` and `(+ 2000000000 2000000000)` overflow. The
+  calendar's sums and products that can leave that range go through `mul` and
+  `add`, C++'s operators on longs; other code only adds and subtracts epoch
+  milliseconds, which are wide enough to be computed in 64 bits.
 - **No protocols or records**: backends and stores are maps of functions.
 - **Strings index bytes**: `count`, `nth` and `subs` see UTF-8 bytes; display
   widths walk `seq`, and URL escaping reads the bytes through a `std::string`

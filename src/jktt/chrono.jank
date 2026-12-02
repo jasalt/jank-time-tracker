@@ -1,55 +1,152 @@
 (ns jktt.chrono
   "Instants are milliseconds since the Unix epoch, nil when unknown. A zone is
   :local (TZ and /etc/localtime through libc) or {:offset seconds-east-of-UTC}.
-  The calendar arithmetic is C++ (see native.hpp): jank multiplies small
-  integers with 32-bit arithmetic. The few products here use C++'s operators
-  on longs."
-  (:include "jktt/native.hpp"))
+  jank adds and multiplies two integers that both fit in 32 bits with 32-bit
+  arithmetic (jank #1208), so a sum or product that can leave that range goes
+  through add or mul, C++'s operators on longs."
+  (:include "ctime"))
+
+(defn- mul [a b]
+  (cpp/* (cpp/cast cpp/long a) (cpp/cast cpp/long b)))
+
+(defn- add [a b]
+  (cpp/+ (cpp/cast cpp/long a) (cpp/cast cpp/long b)))
 
 (defn now-ms []
   (let [now (cpp/timespec.)]
     (cpp/clock_gettime cpp/CLOCK_REALTIME (cpp/& now))
-    (cpp/+ (cpp/* (cpp/cast cpp/long (.-tv_sec now)) (cpp/cast cpp/long 1000))
-           (cpp/cast cpp/long (cpp// (.-tv_nsec now) 1000000)))))
+    (add (mul (.-tv_sec now) 1000) (quot (.-tv_nsec now) 1000000))))
 
 (defn seconds->ms [seconds]
-  (cpp/* (cpp/cast cpp/long seconds) (cpp/cast cpp/long 1000)))
+  (mul seconds 1000))
+
+(defn- floor-seconds
+  "Whole seconds since the epoch at `ms`, rounded down."
+  [ms]
+  (let [s (quot ms 1000)]
+    (if (neg? (rem ms 1000)) (dec s) s)))
+
+(defmacro ^:private with-utc-tm
+  "Evaluate `body` with `tm` bound to the std::tm of instant `ms` plus `offset`
+  seconds, read as UTC. A macro: a jank fn can't return a std::tm."
+  [[tm ms offset] body]
+  `(let [t# (cpp/cast cpp/time_t (add (floor-seconds ~ms) ~offset))
+         ~tm (cpp/std.tm.)]
+     (cpp/gmtime_r (cpp/& t#) (cpp/& ~tm))
+     ~body))
+
+(defn- civil
+  "The calendar fields at instant `ms` plus `offset` seconds, read as UTC."
+  [ms offset]
+  (with-utc-tm [tm ms offset]
+    {:year (+ 1900 (.-tm_year tm))
+     :month (inc (.-tm_mon tm))
+     :day (.-tm_mday tm)
+     :hour (.-tm_hour tm)
+     :minute (.-tm_min tm)
+     :second (.-tm_sec tm)}))
+
+(defn- day-and-month-names
+  "`Mon Jan 02` at instant `ms` plus `offset` seconds, in the C library's
+  locale."
+  [ms offset]
+  (with-utc-tm [tm ms offset]
+    (let [buffer (cpp/new (:array cpp/char 64))]
+      (cpp/strftime buffer 64 "%a %b %d" (cpp/& tm))
+      (str buffer))))
+
+(defn- days-from-civil
+  "Days since 1970-01-01 for a proleptic Gregorian date (H. Hinnant)."
+  [y m d]
+  (let [y (if (<= m 2) (dec y) y)
+        era (quot (if (neg? y) (- y 399) y) 400)
+        yoe (- y (* era 400))
+        doy (+ (quot (+ (* 153 (if (> m 2) (- m 3) (+ m 9))) 2) 5) d -1)
+        doe (+ (* yoe 365) (quot yoe 4) (- (quot yoe 100)) doy)]
+    (+ (* era 146097) doe -719468)))
+
+(def ^:private timestamp
+  "RFC 3339 and the variants Kimai emits: `2026-01-02T03:04:05Z`,
+  `...05.123+02:00`, `...05+0200`, and `2026-01-02 03:04:05` (UTC). An
+  unmatched group is \"\"."
+  #"[ \t]*(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:[Zz]|([+-])(\d{2}):?(\d{2}))?[ \t]*")
 
 (defn parse-timestamp
   "The instant of an RFC 3339 (or Kimai) timestamp, or nil for anything else."
   [text]
-  (when (and (string? text) (seq text))
-    (let [parsed (cpp/jktt.parse_timestamp (cpp/cast cpp/std.string text))]
-      (when (.-ok parsed)
-        (.-ms parsed)))))
+  (when (string? text)
+    (when-let [[_ & groups] (re-matches timestamp text)]
+      (let [[y mo d h mi s] (map parse-long (take 6 groups))
+            [fraction sign oh om] (drop 6 groups)
+            ;; milliseconds: the first three digits
+            millis (if (seq fraction) (parse-long (subs (str fraction "00") 0 3)) 0)
+            offset (if (seq sign)
+                     (cond-> (+ (* 3600 (parse-long oh)) (* 60 (parse-long om)))
+                       (= "-" sign) -)
+                     0)]
+        (when (and (<= 1 mo 12) (<= 1 d 31) (<= h 23) (<= mi 59) (<= s 60))
+          (reduce add [(mul (days-from-civil y mo d) 86400000)
+                       (mul h 3600000) (mul mi 60000) (mul s 1000)
+                       millis (mul offset -1000)]))))))
+
+(defn- format-timestamp
+  "`2026-01-02T03:04:05Z`; with `fraction?`, `.123` when the milliseconds are
+  not zero. A non-zero offset is written as `+02:00`."
+  [ms offset fraction?]
+  (let [{:keys [year month day hour minute second]} (civil ms offset)
+        millis (mod ms 1000)]
+    (str (format "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}" year month day hour minute second)
+         (when (and fraction? (pos? millis))
+           (format ".{:03}" millis))
+         (if (zero? offset)
+           "Z"
+           (let [a (abs offset)]
+             (format "{}{:02}:{:02}" (if (neg? offset) "-" "+") (quot a 3600) (rem (quot a 60) 60)))))))
 
 (defn format-utc
   "`2026-01-02T03:04:05Z`, with `.123` when the milliseconds are not zero."
   [ms]
-  (str (cpp/jktt.format_timestamp (cpp/cast cpp/long ms) 0 true)))
+  (format-timestamp ms 0 true))
 
 (defn format-utc-seconds
   "RFC 3339 with seconds precision in UTC, as Clockify expects."
   [ms]
-  (str (cpp/jktt.format_timestamp (cpp/cast cpp/long ms) 0 false)))
+  (format-timestamp ms 0 false))
 
 (defn offset-at
   "Seconds east of UTC in `zone` at `ms`."
   [zone ms]
   (if (= :local zone)
-    (cpp/jktt.local_offset (cpp/cast cpp/long ms))
+    (let [t (cpp/cast cpp/time_t (quot ms 1000))
+          tm (cpp/std.tm.)]
+      (cpp/localtime_r (cpp/& t) (cpp/& tm))
+      (.-tm_gmtoff tm))
     (:offset zone)))
 
 (defn format-offset
   "RFC 3339 with seconds precision and `zone`'s offset at `ms`, as Kimai's
   `begin` expects."
   [zone ms]
-  (str (cpp/jktt.format_timestamp (cpp/cast cpp/long ms) (cpp/cast cpp/int (offset-at zone ms)) false)))
+  (format-timestamp ms (offset-at zone ms) false))
 
-(defn- day-start [zone ms days]
+(defn- day-start
+  "Start of the day in `zone` containing `ms`, plus `days` days. Like Go's
+  time.Date, the next local day's start may be 23 or 25 hours away."
+  [zone ms days]
   (if (= :local zone)
-    (cpp/jktt.local_day_start (cpp/cast cpp/long ms) (cpp/cast cpp/int days))
-    (cpp/jktt.fixed_day_start (cpp/cast cpp/long ms) (cpp/cast cpp/int (:offset zone)) (cpp/cast cpp/int days))))
+    (let [t (cpp/cast cpp/time_t (quot ms 1000))
+          tm (cpp/std.tm.)]
+      (cpp/localtime_r (cpp/& t) (cpp/& tm))
+      (cpp/= (.-tm_hour tm) 0)
+      (cpp/= (.-tm_min tm) 0)
+      (cpp/= (.-tm_sec tm) 0)
+      (cpp/+= (.-tm_mday tm) (cpp/cast cpp/int days))
+      ;; let mktime find whether summer time applies
+      (cpp/= (.-tm_isdst tm) -1)
+      (mul (cpp/mktime (cpp/& tm)) 1000))
+    (let [offset (:offset zone)
+          {:keys [year month day]} (civil ms offset)]
+      (mul (add (mul (+ (days-from-civil year month day) days) 86400) (- offset)) 1000))))
 
 (defn day-bounds
   "[start end) of the local day containing `ms`. end is the next midnight, so a
@@ -60,12 +157,19 @@
 (defn format-minutes
   "`2006-01-02 15:04` in `zone`, as the CLI entry list shows it."
   [zone ms]
-  (str (cpp/jktt.format_civil (cpp/cast cpp/long ms) (cpp/cast cpp/int (offset-at zone ms)) 0)))
+  (let [{:keys [year month day hour minute]} (civil ms (offset-at zone ms))]
+    (format "{:04}-{:02}-{:02} {:02}:{:02}" year month day hour minute)))
 
 (defn format-friendly
   "`Mon Jan 02, 3:04 PM` in `zone`, as the desktop entry list shows it."
   [zone ms]
-  (str (cpp/jktt.format_civil (cpp/cast cpp/long ms) (cpp/cast cpp/int (offset-at zone ms)) 1)))
+  (let [offset (offset-at zone ms)
+        {:keys [hour minute]} (civil ms offset)]
+    (format "{}, {}:{:02} {}"
+            (day-and-month-names ms offset)
+            (if (zero? (rem hour 12)) 12 (rem hour 12))
+            minute
+            (if (< hour 12) "AM" "PM"))))
 
 (defn format-clock
   "`HH:MM:SS` of a millisecond duration; negative counts as zero."
