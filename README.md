@@ -82,13 +82,20 @@ data, run `brepl -e '(jktt.gui-dev/reset-fixtures!)'` and click **Refresh**.
 To edit the layout live, re-evaluate the `jktt.qt/tracker-view` definition in
 `src/jktt/qt.jank`, then evaluate `(glimmer.core/reload!)` in the fixture REPL.
 The existing root calls the new view with the same form state, handlers and
-clock. The **Refresh** button reloads provider data, not code. Closing the
-window ends the development process.
+clock. To change what a button or field does, re-evaluate its action
+(`toggle!`, `save!`, `load!`, `project-selected!`, ...): the window's handlers
+call the actions through their vars, so the new definition applies on the
+next click, with no reload. `@jktt.qt/current` is the running tracker's
+context (`:state`, `:now`, `:svc`). The **Refresh** button reloads provider
+data, not code. Closing the window ends the development process.
 
 - A handler that throws doesn't end the session: the window keeps running,
   the exception is printed and `@jktt.gui-dev/last-error` holds it.
-- jank has no `load-file`, so `brepl -f` fails. Send a file of forms on stdin
-  instead: `brepl < edit.jank`, with `(in-ns 'jktt.qt)` as its first form.
+- jank has no `load-file` (or `load-string`), so `brepl -f` fails. Send the
+  forms you changed on stdin instead: `brepl < edit.jank`, with
+  `(in-ns 'jktt.qt)` as its first form. Not the whole of `qt.jank`: over
+  nREPL, jank rejects a macro whose syntax-quote uses `~@` ("`clojure.core/concat*`
+  is private"), as `failure` does.
 - jank's nREPL captures the process's stdout and stderr while an eval runs, so
   whatever any thread prints meanwhile (the GUI thread included) arrives in
   that eval's response, not in the terminal.

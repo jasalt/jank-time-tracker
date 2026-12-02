@@ -60,7 +60,7 @@
 
 (defn tracker-view
   "Render the current tracker state. Redefine this function and call ui/reload!
-  to update a running window without rebuilding its controller or clock."
+  to update a running window without rebuilding its state or clock."
   [{:keys [snapshot busy status form tasks loaded]} now zone
    {:keys [load! toggle! save! project-selected! task-selected! description! billable!] :as actions}]
   (let [{:keys [running entries projects]} snapshot
@@ -119,134 +119,193 @@
                  :label (if (and busy (not loaded)) "Loading…" "No recent entries.")}])]
      [:label {:id "status" :label status :wrap true}]]))
 
+;; --- the tracker ---------------------------------------------------------------
+;; A tracker is a context map {:svc :state :now :zone :actions}. Its actions are
+;; the top-level fns below, each taking the context, and the handlers in
+;; :actions call them through their vars: redefining one at the REPL changes the
+;; running window on its next use, as redefining tracker-view and calling
+;; glimmer.core/reload! changes its layout.
+
+(defonce ^{:doc "The running tracker's context, for the REPL, or nil."} current (atom nil))
+
+(defn- set-busy! [{:keys [state]} message]
+  (swap! state assoc :busy true :status message))
+
+(defn- set-error! [{:keys [state]} message]
+  (swap! state assoc :status (vm/error-status message)))
+
+(defn- reset-tasks! [{:keys [state]}]
+  (swap! state #(-> % (update :task-seq inc)
+                    (assoc :tasks {:items [] :loading false})
+                    (assoc-in [:form :task-id] ""))))
+
+(defn- load-tasks!
+  "Look up `project-id`'s tasks. These lookups are the only use cases that may
+  overlap, so an answer for an older lookup or another project is dropped."
+  [{:keys [svc state] :as ctx} project-id]
+  (let [sequence (:task-seq (swap! state update :task-seq inc))]
+    (swap! state assoc :tasks {:items [] :loading true})
+    (background! #(app/tasks svc project-id)
+                 (fn [tasks error]
+                   (when (and (= sequence (:task-seq @state))
+                              (= project-id (get-in @state [:form :project-id])))
+                     (swap! state assoc :tasks {:items (or tasks []) :loading false})
+                     (when error (set-error! ctx error)))))))
+
+(defn- apply-snapshot! [{:keys [svc state now] :as ctx} snapshot]
+  (let [was-running (some? (get-in @state [:snapshot :running]))
+        running (:running snapshot)]
+    (swap! state assoc :snapshot snapshot :loaded true)
+    (reset! now ((get-in svc [:clock :now])))
+    (cond
+      running
+      (do (swap! state assoc :form (select-keys running [:description :project-id :task-id :billable]))
+          (if (seq (:project-id running))
+            (load-tasks! ctx (:project-id running))
+            (reset-tasks! ctx)))
+      was-running
+      (do (swap! state assoc :form empty-form)
+          (reset-tasks! ctx)))))
+
+(defn load!
+  "Load a fresh snapshot, unless a use case is under way."
+  [{:keys [svc state] :as ctx}]
+  (when-not (:busy @state)
+    (set-busy! ctx "Loading tracker…")
+    (background! #(app/snapshot svc app/default-limit)
+                 (fn [snapshot error]
+                   (swap! state assoc :busy false)
+                   (if error
+                     (set-error! ctx error)
+                     (do (apply-snapshot! ctx snapshot)
+                         (swap! state assoc :status "")))))))
+
+(defn- mutate!
+  "Run `operation` on a worker and then load a fresh snapshot, showing `status`
+  meanwhile, unless a use case is under way."
+  [{:keys [svc state] :as ctx} status operation]
+  (when-not (:busy @state)
+    (set-busy! ctx status)
+    (background! (fn []
+                   (let [op-error (failure (operation))
+                         snapshot (volatile! nil)
+                         snapshot-error (failure (vreset! snapshot (app/snapshot svc app/default-limit)))]
+                     {:op-error op-error :snapshot @snapshot :snapshot-error snapshot-error}))
+                 (fn [{:keys [op-error snapshot snapshot-error]} error]
+                   (swap! state assoc :busy false)
+                   (when snapshot (apply-snapshot! ctx snapshot))
+                   (cond
+                     error (set-error! ctx error)
+                     op-error (set-error! ctx op-error)
+                     (nil? snapshot) (set-error! ctx snapshot-error)
+                     :else (swap! state assoc :status (vm/completed-status status)))))))
+
+(defn toggle!
+  "Stop the running timer, or start one from the form."
+  [{:keys [svc state] :as ctx}]
+  (if (get-in @state [:snapshot :running])
+    (mutate! ctx "Stopping timer…" #(app/stop svc))
+    (let [form (:form @state)] (mutate! ctx "Starting timer…" #(app/start svc form)))))
+
+(defn save!
+  "Save the form to the running timer."
+  [{:keys [svc state] :as ctx}]
+  (when (get-in @state [:snapshot :running])
+    (let [form (:form @state)] (mutate! ctx "Saving timer…" #(app/update-running svc form)))))
+
+(defn project-selected!
+  "Take the project at `index` of the project options, and look up its tasks."
+  [{:keys [state] :as ctx} index]
+  (let [options (vm/project-options (get-in @state [:snapshot :projects]))]
+    (when (< index (count options))
+      (let [id (:id (nth options index))]
+        (if (empty? id)
+          (do (swap! state update :form assoc :project-id "" :billable false)
+              (reset-tasks! ctx))
+          (let [project (first (filter #(= id (:id %)) (get-in @state [:snapshot :projects])))]
+            (swap! state update :form assoc :project-id id :task-id ""
+                   :billable (boolean (:billable project)))
+            (load-tasks! ctx id)))))))
+
+(defn task-selected!
+  "Take the task at `index` of the task options."
+  [{:keys [state]} index]
+  (let [options (vm/task-options (get-in @state [:tasks :items]) (get-in @state [:form :task-id]))]
+    (when (< index (count options))
+      (swap! state assoc-in [:form :task-id] (:id (nth options index))))))
+
+(defn describe! [{:keys [state]} text]
+  (swap! state assoc-in [:form :description] text))
+
+(defn set-billable! [{:keys [state]} billable]
+  (swap! state assoc-in [:form :billable] billable))
+
+(defn continue-entry! [{:keys [svc] :as ctx} id]
+  (mutate! ctx "Continuing entry…" #(app/continue-entry svc id)))
+
+(defn delete-entry! [{:keys [svc] :as ctx} id]
+  (mutate! ctx "Deleting entry…" #(app/delete-entry svc id)))
+
+(defn- tick!
+  "Move the clock on, and again a second later."
+  [{:keys [svc now] :as ctx}]
+  (reset! now ((get-in svc [:clock :now])))
+  (qt/later! 1000 #(tick! ctx)))
+
+(defn- actions
+  "tracker-view's handlers over `ctx`. Each calls its action through the var,
+  so a redefinition applies on the next use; the map is made once, so the
+  handlers stay the same across renders."
+  [ctx]
+  {:load! #(load! ctx)
+   :toggle! #(toggle! ctx)
+   :save! #(save! ctx)
+   :project-selected! #(project-selected! ctx %)
+   :task-selected! #(task-selected! ctx %)
+   :description! #(describe! ctx %)
+   :billable! #(set-billable! ctx %)
+   :continue! #(continue-entry! ctx %)
+   :delete! #(delete-entry! ctx %)})
+
 (defn tracker
-  "The tracker over the service `svc`: {:root component :start! fn :state atom}.
-  :start! loads the first snapshot and starts the clock; call it on the GUI
-  thread once the window shows."
+  "A tracker over the service `svc`: its context map, ready for start!."
   [svc]
-  (let [state (r/atom {:snapshot {:running nil :entries [] :projects [] :today 0}
-                       :loaded false :busy false :status ""
-                       :form empty-form
-                       :tasks {:items [] :loading false}
-                       :task-seq 0})
-        now (r/atom ((get-in svc [:clock :now])))
-        zone (get-in svc [:clock :zone])
-        input (fn [] (:form @state))
+  (let [ctx {:svc svc
+             :state (r/atom {:snapshot {:running nil :entries [] :projects [] :today 0}
+                             :loaded false :busy false :status ""
+                             :form empty-form
+                             :tasks {:items [] :loading false}
+                             :task-seq 0})
+             :now (r/atom ((get-in svc [:clock :now])))
+             :zone (get-in svc [:clock :zone])}]
+    (assoc ctx :actions (actions ctx))))
 
-        set-busy! (fn [message] (swap! state assoc :busy true :status message))
-        set-error! (fn [message] (swap! state assoc :status (vm/error-status message)))
+(defn start!
+  "Load the first snapshot and start the clock. On the GUI thread, once the
+  window shows."
+  [ctx]
+  (load! ctx)
+  (tick! ctx))
 
-        reset-tasks! (fn []
-                       (swap! state #(-> % (update :task-seq inc)
-                                         (assoc :tasks {:items [] :loading false})
-                                         (assoc-in [:form :task-id] ""))))
-
-        load-tasks!
-        (fn [project-id]
-          (let [sequence (:task-seq (swap! state update :task-seq inc))]
-            (swap! state assoc :tasks {:items [] :loading true})
-            (background! #(app/tasks svc project-id)
-                         (fn [tasks error]
-                           (when (and (= sequence (:task-seq @state))
-                                      (= project-id (get-in @state [:form :project-id])))
-                             (swap! state assoc :tasks {:items (or tasks []) :loading false})
-                             (when error (set-error! error)))))))
-
-        apply-snapshot!
-        (fn [snapshot]
-          (let [was-running (some? (get-in @state [:snapshot :running]))
-                running (:running snapshot)]
-            (swap! state assoc :snapshot snapshot :loaded true)
-            (reset! now ((get-in svc [:clock :now])))
-            (cond
-              running
-              (do (swap! state assoc :form (select-keys running [:description :project-id :task-id :billable]))
-                  (if (seq (:project-id running))
-                    (load-tasks! (:project-id running))
-                    (reset-tasks!)))
-              was-running
-              (do (swap! state assoc :form empty-form)
-                  (reset-tasks!)))))
-
-        load!
-        (fn []
-          (when-not (:busy @state)
-            (set-busy! "Loading tracker…")
-            (background! #(app/snapshot svc app/default-limit)
-                         (fn [snapshot error]
-                           (swap! state assoc :busy false)
-                           (if error
-                             (set-error! error)
-                             (do (apply-snapshot! snapshot)
-                                 (swap! state assoc :status "")))))))
-
-        mutate!
-        (fn [status operation]
-          (when-not (:busy @state)
-            (set-busy! status)
-            (background! (fn []
-                           (let [op-error (failure (operation))
-                                 snapshot (volatile! nil)
-                                 snapshot-error (failure (vreset! snapshot (app/snapshot svc app/default-limit)))]
-                             {:op-error op-error :snapshot @snapshot :snapshot-error snapshot-error}))
-                         (fn [{:keys [op-error snapshot snapshot-error]} error]
-                           (swap! state assoc :busy false)
-                           (when snapshot (apply-snapshot! snapshot))
-                           (cond
-                             error (set-error! error)
-                             op-error (set-error! op-error)
-                             (nil? snapshot) (set-error! snapshot-error)
-                             :else (swap! state assoc :status (vm/completed-status status)))))))
-
-        toggle! (fn []
-                  (if (get-in @state [:snapshot :running])
-                    (mutate! "Stopping timer…" #(app/stop svc))
-                    (let [form (input)] (mutate! "Starting timer…" #(app/start svc form)))))
-        save! (fn []
-                (when (get-in @state [:snapshot :running])
-                  (let [form (input)] (mutate! "Saving timer…" #(app/update-running svc form)))))
-
-        project-selected!
-        (fn [index]
-          (let [options (vm/project-options (get-in @state [:snapshot :projects]))]
-            (when (< index (count options))
-              (let [id (:id (nth options index))]
-                (if (empty? id)
-                  (do (swap! state update :form assoc :project-id "" :billable false)
-                      (reset-tasks!))
-                  (let [project (first (filter #(= id (:id %)) (get-in @state [:snapshot :projects])))]
-                    (swap! state update :form assoc :project-id id :task-id ""
-                           :billable (boolean (:billable project)))
-                    (load-tasks! id)))))))
-
-        task-selected!
-        (fn [index]
-          (let [options (vm/task-options (get-in @state [:tasks :items]) (get-in @state [:form :task-id]))]
-            (when (< index (count options))
-              (swap! state assoc-in [:form :task-id] (:id (nth options index))))))
-
-        actions {:load! load! :toggle! toggle! :save! save!
-                 :project-selected! project-selected! :task-selected! task-selected!
-                 :description! #(swap! state assoc-in [:form :description] %)
-                 :billable! #(swap! state assoc-in [:form :billable] %)
-                 :continue! (fn [id] (mutate! "Continuing entry…" #(app/continue-entry svc id)))
-                 :delete! (fn [id] (mutate! "Deleting entry…" #(app/delete-entry svc id)))}
-        tick! (fn tick! []
-                (reset! now ((get-in svc [:clock :now])))
-                (qt/later! 1000 tick!))]
-    {:root (fn [] (tracker-view @state @now zone actions))
-     :state state
-     :start! (fn [] (load!) (tick!))}))
+(defn root
+  "The window's root component."
+  [{:keys [state now zone actions]}]
+  (tracker-view @state @now zone actions))
 
 (defn run-tracker
   "Open the tracker window over `svc` and run until it closes. `opts` go to
   glimmer.core/run; an :on-ready runs after the first load starts."
   [svc & {:as opts}]
-  (let [{:keys [root start!]} (tracker svc)
+  (let [ctx (tracker svc)
         on-ready (:on-ready opts)]
-    (apply ui/run root (mapcat identity (merge {:title window-title :width 850 :height 720}
-                                               opts
-                                               {:on-ready #(do (start!) (when on-ready (on-ready)))})))))
+    (reset! current ctx)
+    (try
+      (apply ui/run #(root ctx)
+             (mapcat identity (merge {:title window-title :width 850 :height 720}
+                                     opts
+                                     {:on-ready #(do (start! ctx) (when on-ready (on-ready)))})))
+      (finally
+        (compare-and-set! current ctx nil)))))
 
 (defn -main [& _]
   (run-tracker (app/service (app/registry curl/send!) (config/default-store)))
