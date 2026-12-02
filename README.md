@@ -141,7 +141,8 @@ app, since the guest port can change.
 
 ## Architecture
 
-The CLI and desktop window use the same application and domain logic:
+The CLI and desktop window use the same application and domain logic. What
+is still C++, and why, is in [`docs/boundary.md`](docs/boundary.md).
 
 ```
 jktt.cli, jktt.qt ──→ jktt.app ──→ jktt.domain
