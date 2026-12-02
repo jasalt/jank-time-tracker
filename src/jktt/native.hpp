@@ -1,10 +1,11 @@
 #pragma once
 
-/* libc and filesystem helpers for jktt. Calendar arithmetic lives here rather
- * than in jank: jank multiplies two integers that both fit in 32 bits with
- * 32-bit arithmetic, so (* 1000 seconds) overflows for any current epoch.
+/* jktt's calendar arithmetic, and a test helper. The arithmetic lives here
+ * rather than in jank: jank multiplies two integers that both fit in 32 bits
+ * with 32-bit arithmetic, so (* 1000 seconds) overflows for any current epoch.
  * Instants cross into jank as 64-bit milliseconds since the Unix epoch, which
- * are large enough that jank's additions and subtractions on them are 64-bit. */
+ * are large enough that jank's additions and subtractions on them are 64-bit.
+ * See docs/boundary.md. */
 
 #include <cerrno>
 #include <chrono>
@@ -171,50 +172,6 @@ namespace jktt
                     tm.tm_hour < 12 ? "AM" : "PM");
     }
     return buffer;
-  }
-
-  /* Writes through a same-directory temporary file, syncs it, renames it over
-   * `path` and leaves mode 0600; the directory is created with mode 0700.
-   * Returns an error message, empty on success. */
-  inline std::string write_private(std::string const &path, std::string const &data)
-  {
-    std::filesystem::path const target{ path };
-    std::error_code ec;
-    auto const dir{ target.parent_path() };
-    if(!dir.empty() && !std::filesystem::is_directory(dir, ec))
-    {
-      std::filesystem::create_directories(dir, ec);
-      if(ec) return "create configuration directory: " + ec.message();
-      ::chmod(dir.c_str(), 0700);
-    }
-    std::string temp{ path + ".tmp.XXXXXX" };
-    {
-      int const fd{ ::mkstemp(temp.data()) };
-      if(fd < 0) return "create temporary configuration: " + std::string{ std::strerror(errno) };
-      size_t offset{};
-      int error{};
-      while(offset < data.size())
-      {
-        auto n = ::write(fd, data.data() + offset, data.size() - offset);
-        if(n < 0 && errno == EINTR) continue;
-        if(n <= 0) { error = n < 0 ? errno : EIO; break; }
-        offset += n;
-      }
-      if(!error && ::fsync(fd) != 0) error = errno;
-      if(::close(fd) != 0 && !error) error = errno;
-      if(error)
-      {
-        ::unlink(temp.c_str());
-        return "write temporary configuration: " + std::string{ std::strerror(error) };
-      }
-    }
-    if(::rename(temp.c_str(), path.c_str()) != 0)
-    {
-      auto message = "replace configuration: " + std::string{ std::strerror(errno) };
-      ::unlink(temp.c_str());
-      return message;
-    }
-    return "";
   }
 
   inline int file_mode(std::string const &path)

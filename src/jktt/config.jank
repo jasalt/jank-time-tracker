@@ -11,7 +11,7 @@
             [clojure.string :as str]
             [jktt.domain :as d]
             [jktt.http :as http])
-  (:include "filesystem" "system_error" "jktt/native.hpp"))
+  (:include "cerrno" "cstring" "filesystem" "string" "system_error" "fcntl.h" "sys/stat.h" "unistd.h"))
 
 (defn- env-value
   ;; Not inside a fn named getenv: jank's generated C++ names a fn's reference
@@ -82,6 +82,63 @@
          (catch cpp/std.exception e
            (throw (ex-info (str "read " path ": " (.what e)) {:kind :config-io}))))))
 
+(defn- replace-file!
+  "Write `data` to a temporary file beside `path`, sync it and rename it over
+  `path`. The temporary file is mode 0600, as mkstemp makes it. Returns an
+  error message, or nil. errno is read right after the call that failed."
+  [path data]
+  (let [temp (cpp/cast cpp/std.string (str path ".tmp.XXXXXX"))
+        fd (cpp/mkstemp (.data temp))
+        mkstemp-error (cpp/cast cpp/int cpp/errno)]
+    (if (neg? fd)
+      (str "create temporary configuration: " (cpp/strerror mkstemp-error))
+      (let [data* (cpp/cast cpp/std.string data)
+            n (cpp/cast cpp/long (.size data*))
+            ;; write all of it, through interrupted calls: 0, or an errno
+            write-error (loop [offset 0]
+                          (if (< offset n)
+                            (let [written (cpp/cast cpp/long
+                                                    (cpp/write fd (cpp/+ (.c_str data*) (cpp/cast cpp/long offset))
+                                                               (cpp/cast cpp/size_t (- n offset))))
+                                  error (cpp/cast cpp/int cpp/errno)]
+                              (cond (pos? written) (recur (+ offset written))
+                                    (and (neg? written) (= error cpp/EINTR)) (recur offset)
+                                    (neg? written) error
+                                    :else cpp/EIO))
+                            0))
+            sync-result (cpp/fsync fd)
+            sync-error (cpp/cast cpp/int cpp/errno)
+            close-result (cpp/close fd)
+            close-error (cpp/cast cpp/int cpp/errno)
+            error (cond (not (zero? write-error)) write-error
+                        (not (zero? sync-result)) sync-error
+                        (not (zero? close-result)) close-error
+                        :else 0)]
+        (if-not (zero? error)
+          (do (cpp/unlink (.c_str temp))
+              (str "write temporary configuration: " (cpp/strerror (cpp/cast cpp/int error))))
+          (let [renamed (cpp/rename (.c_str temp) (str path))
+                rename-error (cpp/cast cpp/int cpp/errno)]
+            (when-not (zero? renamed)
+              (cpp/unlink (.c_str temp))
+              (str "replace configuration: " (cpp/strerror rename-error)))))))))
+
+(defn write-private!
+  "Write `data` to `path` privately: through a synced temporary file renamed
+  over it, mode 0600, in a directory created with mode 0700 when missing.
+  Returns an error message, or nil."
+  [path data]
+  (let [target (cpp/std.filesystem.path. (cpp/cast cpp/std.string path))
+        dir (.parent_path target)
+        failure (cpp/std.error_code.)]
+    (or (when (and (not (.empty dir)) (not (cpp/std.filesystem.is_directory dir failure)))
+          (cpp/std.filesystem.create_directories dir failure)
+          (if (zero? (.value failure))
+            (do (cpp/chmod (.c_str dir) (cpp/cast cpp/mode_t 0700))
+                nil)
+            (str "create configuration directory: " (.message failure))))
+        (replace-file! path data))))
+
 (defn file-store
   "A store on `path`, with `legacy-path` read when `path` is missing. `env` is
   the environment lookup used for overrides (nil disables them)."
@@ -95,9 +152,8 @@
                  config (if text (decode path text) {})]
              (if env (apply-environment config env) config)))
    :save (fn [config]
-           (let [error (str (cpp/jktt.write_private (cpp/cast cpp/std.string path)
-                                                    (cpp/cast cpp/std.string (encode config))))]
-             (when (seq error)
+           (let [error (write-private! path (encode config))]
+             (when error
                (throw (ex-info error {:kind :config-io})))
              nil))})
 

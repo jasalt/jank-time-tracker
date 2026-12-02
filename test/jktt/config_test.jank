@@ -42,8 +42,7 @@
   (let [dir (temp-dir)
         legacy (str dir "/legacy.json")]
     ;; spit into a missing directory silently writes nothing; this creates it
-    (cpp/jktt.write_private (cpp/cast cpp/std.string legacy)
-                            (cpp/cast cpp/std.string "{\"api_key\":\"old\",\"user_id\":\"u\",\"workspace_id\":\"w\",\"workspace_name\":\"W\"}"))
+    (config/write-private! legacy "{\"api_key\":\"old\",\"user_id\":\"u\",\"workspace_id\":\"w\",\"workspace_name\":\"W\"}")
     (is (= {:provider "" :server-url "" :api-key "old" :user-id "u"
             :workspace-id "w" :workspace-name "W"}
            ((:load (config/file-store {:path (str dir "/missing.json") :legacy-path legacy})))))))
