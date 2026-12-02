@@ -173,27 +173,6 @@ namespace jktt
     return buffer;
   }
 
-  /* Percent-encodes everything but RFC 3986's unreserved characters, byte by
-   * byte (jank strings index bytes, so this is done here). */
-  inline std::string url_escape(std::string const &text)
-  {
-    static char const hex[]{ "0123456789ABCDEF" };
-    std::string out;
-    for(unsigned char const c : text)
-    {
-      if((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
-         || c == '-' || c == '.' || c == '_' || c == '~')
-        out += static_cast<char>(c);
-      else
-      {
-        out += '%';
-        out += hex[c >> 4];
-        out += hex[c & 15];
-      }
-    }
-    return out;
-  }
-
   /* Writes through a same-directory temporary file, syncs it, renames it over
    * `path` and leaves mode 0600; the directory is created with mode 0700.
    * Returns an error message, empty on success. */

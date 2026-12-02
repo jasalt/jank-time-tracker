@@ -9,7 +9,8 @@
   (is (= "https://x/api/workspaces/w%201/projects"
          (http/url "https://x/api" "/workspaces/{}/projects" "w 1")))
   (is (= "/timesheets/12/stop" (http/url "" "/timesheets/{}/stop" "12")))
-  (is (= "/t?q=%C3%A4%2F" (http/url "" "/t?q={}" "ä/"))))
+  (is (= "/t?q=%C3%A4%2F" (http/url "" "/t?q={}" "ä/")))
+  (is (= "AZaz09-._~%20%2B%26%E2%82%AC" (http/escape "AZaz09-._~ +&€"))))
 
 (deftest details
   (is (= "401: {\"message\":\"no\"}" (http/detail {:status 401 :body " {\"message\":\"no\"}\n"})))
