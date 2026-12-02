@@ -11,7 +11,7 @@
             [clojure.string :as str]
             [jktt.domain :as d]
             [jktt.http :as http])
-  (:include "jktt/native.hpp"))
+  (:include "filesystem" "system_error" "jktt/native.hpp"))
 
 (defn- env-value
   ;; Not inside a fn named getenv: jank's generated C++ names a fn's reference
@@ -72,8 +72,12 @@
               [file-key v]))
    :indent true))
 
+(defn- regular-file? [path]
+  (let [error (cpp/std.error_code.)]
+    (cpp/std.filesystem.is_regular_file (cpp/std.filesystem.path. (cpp/cast cpp/std.string path)) error)))
+
 (defn- read-file [path]
-  (when (cpp/jktt.file_exists (cpp/cast cpp/std.string path))
+  (when (regular-file? path)
     (try (slurp path)
          (catch cpp/std.exception e
            (throw (ex-info (str "read " path ": " (.what e)) {:kind :config-io}))))))

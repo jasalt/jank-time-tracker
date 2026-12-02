@@ -215,12 +215,6 @@ namespace jktt
     return out;
   }
 
-  inline bool file_exists(std::string const &path)
-  {
-    std::error_code ec;
-    return std::filesystem::is_regular_file(path, ec);
-  }
-
   /* Writes through a same-directory temporary file, syncs it, renames it over
    * `path` and leaves mode 0600; the directory is created with mode 0700.
    * Returns an error message, empty on success. */
