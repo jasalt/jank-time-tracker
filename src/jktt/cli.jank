@@ -9,7 +9,7 @@
             [jktt.config :as config]
             [jktt.curl :as curl]
             [jktt.domain :as d])
-  (:include "jktt/native.hpp"))
+  (:include "cstdio" "cstdlib"))
 
 (def help
   "Jank Time Tracker (jktt)

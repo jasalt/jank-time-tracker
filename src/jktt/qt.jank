@@ -13,7 +13,7 @@
             [jktt.curl :as curl]
             [jktt.domain :as d]
             [jktt.view-model :as vm])
-  (:include "jktt/native.hpp"))
+  (:include "cstdlib"))
 
 (def window-title "Jank Time Tracker")
 
