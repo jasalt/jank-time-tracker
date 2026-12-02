@@ -6,7 +6,8 @@
             [jktt.chrono :as chrono]
             [jktt.config :as config]
             [jktt.fake-backend :as fake]
-            [jktt.qt :as qt]))
+            [jktt.qt :as qt])
+  (:include "cstdio" "unistd.h"))
 
 (defn- seed []
   (let [now (chrono/now-ms)]
@@ -33,8 +34,19 @@
   (qt-core/print-error e))
 
 (defn -main [& _]
-  (when-let [err @(repl/background-main)] (throw err))
-  (qt/run-tracker (app/service (fn [_] (fake/backend state)) (config/memory-store fake/config))
-                  :title "Jank Time Tracker — Fixtures"
-                  :on-error report-error)
-  (cpp/exit 0))
+  (let [error (try
+                (when-let [err @(repl/background-main)] (throw err))
+                (qt/run-tracker (app/service (fn [_] (fake/backend state)) (config/memory-store fake/config))
+                                :title "Jank Time Tracker — Fixtures"
+                                :on-error report-error)
+                nil
+                (catch cpp/jank.runtime.object_ref e (pr-str e))
+                (catch cpp/jank.error_ref e (str (.-message (cpp/* e))))
+                (catch cpp/std.exception e (str (.what e))))]
+    (when error
+      (println "gui-dev:" error))
+    ;; Leave with _exit: returning, or exit(), tears jank's JIT down under any
+    ;; nREPL eval still running, which crashes the process (jankyard's
+    ;; docs/upstream-issues/2026-12-02-jank-jit-teardown-race).
+    (cpp/fflush cpp/stdout)
+    (cpp/_exit (if error 1 0))))
