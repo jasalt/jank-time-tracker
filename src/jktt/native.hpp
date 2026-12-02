@@ -21,17 +21,6 @@
 
 namespace jktt
 {
-  inline long long now_ms()
-  {
-    using namespace std::chrono;
-    return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
-  }
-
-  inline long long seconds_to_ms(long long const seconds)
-  {
-    return seconds * 1000;
-  }
-
   /* Days since 1970-01-01 for a proleptic Gregorian date (H. Hinnant). */
   inline long long days_from_civil(long long y, unsigned const m, unsigned const d)
   {
@@ -181,16 +170,6 @@ namespace jktt
       std::snprintf(buffer, sizeof buffer, "%s, %d:%02d %s", date, hour12, tm.tm_min,
                     tm.tm_hour < 12 ? "AM" : "PM");
     }
-    return buffer;
-  }
-
-  /* `HH:MM:SS` of a non-negative millisecond duration. */
-  inline std::string format_clock(long long ms)
-  {
-    if(ms < 0) ms = 0;
-    long long const s{ ms / 1000 };
-    char buffer[32];
-    std::snprintf(buffer, sizeof buffer, "%02lld:%02lld:%02lld", s / 3600, s / 60 % 60, s % 60);
     return buffer;
   }
 

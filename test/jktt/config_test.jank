@@ -1,11 +1,12 @@
 (ns jktt.config-test
   (:require [clojure.data.json :as json]
             [clojure.test :refer [deftest is testing]]
+            [jktt.chrono :as chrono]
             [jktt.config :as config])
   (:include "jktt/native.hpp"))
 
 (defn- temp-dir []
-  (str (or (config/getenv "TMPDIR") "/tmp") "/jktt-config-test-" (cpp/jktt.now_ms)))
+  (str (or (config/getenv "TMPDIR") "/tmp") "/jktt-config-test-" (chrono/now-ms)))
 
 (def kimai {:provider "kimai" :server-url "https://kimai.example" :api-key "token"
             :user-id "1" :workspace-id "default" :workspace-name "Kimai @ kimai.example"})

@@ -1,13 +1,19 @@
 (ns jktt.chrono
   "Instants are milliseconds since the Unix epoch, nil when unknown. A zone is
   :local (TZ and /etc/localtime through libc) or {:offset seconds-east-of-UTC}.
-  The arithmetic is C++ (see native.hpp): jank multiplies small integers with
-  32-bit arithmetic."
+  The calendar arithmetic is C++ (see native.hpp): jank multiplies small
+  integers with 32-bit arithmetic. The few products here use C++'s operators
+  on longs."
   (:include "jktt/native.hpp"))
 
-(defn now-ms [] (cpp/jktt.now_ms))
+(defn now-ms []
+  (let [now (cpp/timespec.)]
+    (cpp/clock_gettime cpp/CLOCK_REALTIME (cpp/& now))
+    (cpp/+ (cpp/* (cpp/cast cpp/long (.-tv_sec now)) (cpp/cast cpp/long 1000))
+           (cpp/cast cpp/long (cpp// (.-tv_nsec now) 1000000)))))
 
-(defn seconds->ms [seconds] (cpp/jktt.seconds_to_ms (cpp/cast cpp/long seconds)))
+(defn seconds->ms [seconds]
+  (cpp/* (cpp/cast cpp/long seconds) (cpp/cast cpp/long 1000)))
 
 (defn parse-timestamp
   "The instant of an RFC 3339 (or Kimai) timestamp, or nil for anything else."
@@ -64,4 +70,6 @@
 (defn format-clock
   "`HH:MM:SS` of a millisecond duration; negative counts as zero."
   [ms]
-  (str (cpp/jktt.format_clock (cpp/cast cpp/long ms))))
+  (let [s (quot (max ms 0) 1000)]
+    ;; jank's format takes std::format's syntax
+    (format "{:02}:{:02}:{:02}" (quot s 3600) (rem (quot s 60) 60) (rem s 60))))
