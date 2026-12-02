@@ -192,6 +192,9 @@ What it took, as of jank 0.1-alpha:
 - **Strings index bytes**: `count`, `nth` and `subs` see UTF-8 bytes; display
   widths walk `seq`, and URL escaping reads the bytes through a `std::string`
   (`nth` gives 0 for a non-ASCII byte).
+- **Build in a UTF-8 locale**: jank reads non-ASCII text through the C
+  library's locale. With `LANG` unset (or `C`) it rejects literals such as
+  `"Loading tasks…"` in `view_model.jank`.
 - **Three kinds of exception**: thrown values (`object_ref`), jank's runtime
   errors (`jank.error_ref`) and C++ exceptions, which is also how
   `clojure.data.json` reports malformed text. Whatever must not escape catches
