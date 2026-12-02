@@ -350,7 +350,10 @@ Configuration is shared with gtt: ${XDG_CONFIG_HOME:-~/.config}/gtt/config.json
 (defn -main [& args]
   (let [svc (app/service (app/registry curl/send!) (config/default-store))
         {:keys [exit out err]} (run svc args)]
-    (cpp/jktt.write_stream 1 (cpp/cast cpp/std.string out))
-    (cpp/jktt.write_stream 2 (cpp/cast cpp/std.string err))
+    ;; through C stdio, flushed: jank's flush isn't ported yet
+    (cpp/fputs out cpp/stdout)
+    (cpp/fflush cpp/stdout)
+    (cpp/fputs err cpp/stderr)
+    (cpp/fflush cpp/stderr)
     ;; an exception escaping -main would exit 0
     (cpp/exit (if (zero? exit) 0 1))))

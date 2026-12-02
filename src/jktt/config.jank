@@ -13,11 +13,18 @@
             [jktt.http :as http])
   (:include "jktt/native.hpp"))
 
+(defn- env-value
+  ;; Not inside a fn named getenv: jank's generated C++ names a fn's reference
+  ;; to itself after the fn, which shadows the C function.
+  [name]
+  (let [value (cpp/getenv (str name))]
+    (when-not (cpp/== value cpp/nullptr)
+      (str value))))
+
 (defn getenv
   "The value of environment variable `name`, or nil when unset."
   [name]
-  (when (cpp/jktt.env_has (cpp/cast cpp/std.string name))
-    (str (cpp/jktt.env_get (cpp/cast cpp/std.string name)))))
+  (env-value name))
 
 (def ^:private file-keys
   {:provider "provider" :server-url "server_url" :api-key "api_key"
