@@ -17,14 +17,10 @@ When code crosses the boundary, update this file, citing the commit that moved i
 
 ## What is still C++, and why
 
-All of it is in `src/jktt/native.hpp`.
+None: jank-time-tracker has no C++ of its own. It calls libc, libcurl and Qt
+(through glimmer-qt, whose C++ is jankyard's) from jank.
 
-| C++ | Reason |
-|---|---|
-| Calendar arithmetic: `days_from_civil`, `parse_timestamp`, `utc_tm`, `format_timestamp`, `local_offset`, `local_day_start`, `fixed_day_start`, `format_civil` | **Not yet in jank.** jank multiplies two integers that fit in 32 bits with 32-bit arithmetic ([#1208](https://github.com/jank-lang/jank/issues/1208)). `(* 1000 1764000000)` gives `-1231558656`, also with `(long …)` (validated). C++'s operator on longs, `(cpp/* (cpp/cast cpp/long a) (cpp/cast cpp/long b))`, works (validated), and `chrono/now-ms` and `seconds->ms` use it. The calendar has a product on almost every line, though, so it stays C++ until #1208. |
-
-No code is in C++ for performance. Nothing here has been measured: the
-calendar functions run a few times per render.
+No code is in C++ for performance.
 
 ## Moved to jank
 
@@ -37,15 +33,14 @@ calendar functions run a few times per render.
 | Percent-encoding URLs | `url_escape` | `6750018` | Bytes read through a `std::string`: `(int (nth s i))` on a jank string gives 0 for a non-ASCII byte ([`string-nth-bytes`](https://github.com/jasalt/jankyard/tree/master/docs/upstream-issues/2026-12-02-jank-string-nth-bytes)). |
 | The libcurl transport | `curl.hpp` | `a44e811` (test `f3b314a`) | Variadic `curl_easy_setopt` with every value given its C type. The body goes to an `open_memstream` buffer through libcurl's default `fwrite`, because a jank fn can't be a C function pointer. `CURLOPT_MAXFILESIZE_LARGE` replaces the write callback's 8 MiB cap. |
 | A file's permission bits, for the config test | `file_mode` | `f86d0f6` | `std::filesystem::status`, and `cpp/unsafe-cast` from `perms` to `int`: `cpp/cast` refuses it ([`cpp-cast-downcast`](https://github.com/jasalt/jankyard/tree/master/docs/upstream-issues/2026-12-02-jank-cpp-cast-downcast)), and `struct stat` can't be named from jank ([`struct-hidden-by-function`](https://github.com/jasalt/jankyard/tree/master/docs/upstream-issues/2026-12-02-jank-struct-hidden-by-function)). |
+| The calendar: parsing and formatting timestamps, local and fixed-offset days | `native.hpp`: `days_from_civil`, `parse_timestamp`, `utc_tm`, `format_timestamp`, `local_offset`, `local_day_start`, `fixed_day_start`, `format_civil` | `73d4125` (tests `3076648`) | `std::tm` with `gmtime_r`, `localtime_r` and `mktime`, fields set with `cpp/=`, and `strftime` into a `cpp/new` char array, all inside one fn: a jank fn can't return a `std::tm`, so a macro binds it. A regex parses. Sums and products that can leave 32 bits go through `mul` and `add`, C++'s operators on longs ([#1208](https://github.com/jank-lang/jank/issues/1208): `(+ 2000000000 2000000000)` wraps too, also on values only known at run time). |
 | Writing the configuration file | `write_private` | `532c07e` | `mkstemp` on a `std::string`'s buffer, `write`/`fsync`/`close`/`rename`, and `errno` read in the `let` right after the call that failed. |
 
 ## To validate and implement in jank
 
-- [ ] **The calendar in jank:** with `cpp/*` for each product now, or plain
-  jank after [#1208](https://github.com/jank-lang/jank/issues/1208). First
-  validate `std::tm` with `gmtime_r`, `localtime_r`, `mktime` and `strftime`
-  from jank. Parsing can read bytes through a `std::string`, as `http/escape`
-  does.
+- [ ] **Plain `*` and `+` in `chrono`** once [#1208](https://github.com/jank-lang/jank/issues/1208)
+  is fixed: drop `mul` and `add`. `beyond-32-bit-seconds` in
+  `chrono_test.jank` checks it.
 - [x] **Checked against jank's issues and drafted** (2026-12-02, jankyard's
   [`jank-issues.md`](https://github.com/jasalt/jankyard/tree/master/docs/upstream-issues/jank-issues.md)):
   - The fn shadowing a C function is [#1186](https://github.com/jank-lang/jank/issues/1186).
