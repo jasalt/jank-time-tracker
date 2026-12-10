@@ -5,6 +5,7 @@
   (:require [clojure.string :as str]
             [jktt.automation :as a]
             [jank-qt.core :as qt]
+            [jank-qt.ui :as ui]
             [jktt.app :as app]
             [jktt.chrono :as chrono]
             [jktt.config :as config]
@@ -13,6 +14,7 @@
   (:include "cstdlib"))
 
 (defonce results (atom {:pass 0 :fail 0}))
+(defonce rows-before (atom nil))
 
 (defn- check [label expected actual]
   (if (= expected actual)
@@ -66,7 +68,10 @@
         (fn [] (check "clearing project discarded both lookups"
                       ["No project" "No task" {:items [] :loading false}]
                       [(a/text "project") (a/text "task") (:tasks @(:state @tracker/current))]))
+        (fn [] (reset! rows-before (ui/stats (:rows @tracker/current))))
         (fn [] (a/type! "description" "GUI work"))
+        (fn [] (check "typing leaves the entry rows alone" (:renders @rows-before)
+                      (:renders (ui/stats (:rows @tracker/current)))))
         (fn [] (a/choose! "project" 1))
         (wait "the project's tasks" (fn [] (= "No task" (a/text "task"))))
         (fn [] (a/choose! "task" 2))

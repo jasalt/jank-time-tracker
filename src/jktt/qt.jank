@@ -49,7 +49,8 @@
 
 (defn- recent-view [{:keys [svc state] :as ctx}]
   (let [{:keys [snapshot busy loaded]} @state
-        {:keys [projects entries]} snapshot zone (get-in svc [:clock :zone])]
+        {:keys [projects entries]} snapshot zone (get-in svc [:clock :zone])
+        enabled (:entry-actions-enabled (vm/controls (some? (:running snapshot)) busy false))]
     [:QWidget {:layout :vbox}
      (if (seq entries)
        (for [e entries]
@@ -59,8 +60,8 @@
             [:QLabel {:text (vm/entry-context projects e)}]
             [:QWidget {:layout :hbox}
              [:QLabel {:stretch 1 :text (vm/entry-metadata e (:end e) zone)}]
-             (button (str "continue-" id) "Continue" (not busy) #(t/continue-entry! ctx id))
-             (button (str "delete-" id) "Delete" (not busy) #(t/delete-entry! ctx id))]]))
+             (button (str "continue-" id) "Continue" enabled #(t/continue-entry! ctx id))
+             (button (str "delete-" id) "Delete" enabled #(t/delete-entry! ctx id))]]))
        [:QLabel {:text (if (and busy (not loaded)) "Loading…" "No recent entries.")}])
      [:QWidget {:stretch 1}]]))
 
@@ -80,9 +81,17 @@
     (qt/set! (:today ids) :text (str "Today: " (chrono/format-clock
                                                 (d/today-total (cond-> entries running (conj running)) now zone))))))
 
-(defn render! [{:keys [mount rows state] :as ctx}]
+(defn- rows-input
+  "What recent-view reads, so typing in the form leaves the rows alone."
+  [state]
+  (select-keys state [:snapshot :busy :loaded]))
+
+(defn render! [{:keys [mount rows rows-shown state] :as ctx}]
   (ui/render! mount)
-  (ui/render! rows)
+  (let [input (rows-input @state)]
+    (when (not= input @rows-shown)
+      (ui/render! rows)
+      (reset! rows-shown input)))
   (let [{:keys [snapshot tasks form]} @state
         ids (ui/ids mount)
         projects (vm/project-options (:projects snapshot))
@@ -103,7 +112,7 @@
         ctx (t/tracker svc win)
         m (ui/mount! win #(tracker-view ctx))
         rows (ui/mount! nil #(recent-view ctx))
-        ctx (assoc ctx :mount m :rows rows)
+        ctx (assoc ctx :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx))))
         queued (atom false)]
     (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)]
       (cpp/.setWidget area contents) nil)
