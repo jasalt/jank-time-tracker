@@ -34,9 +34,13 @@
                           (swap! state assoc :tasks {:items [] :loading false})
                           (set-error! ctx (ex-message e)))}))
 
-(defn- background! [{:keys [owner]} work deliver]
+(defn- background!
+  "Run a use case. :busy is released in :on-finished, which runs after
+  deliver even when deliver throws or the task is cancelled."
+  [{:keys [owner state]} work deliver]
   (task/start! (fn [_] (work)) {:owner owner :on-done #(deliver % nil)
-                                :on-error #(deliver nil (ex-message %))}))
+                                :on-error #(deliver nil (ex-message %))
+                                :on-finished (fn [_] (swap! state assoc :busy false))}))
 
 (defn- apply-snapshot! [{:keys [svc state] :as ctx} snapshot]
   (let [was-running (some? (get-in @state [:snapshot :running]))
@@ -59,7 +63,6 @@
     (set-busy! ctx "Loading tracker…")
     (background! ctx #(app/snapshot svc app/default-limit)
                  (fn [snapshot error]
-                   (swap! state assoc :busy false)
                    (if error
                      (set-error! ctx error)
                      (do (apply-snapshot! ctx snapshot)
@@ -77,7 +80,6 @@
                          snapshot-error (failure (vreset! snapshot (app/snapshot svc app/default-limit)))]
                      {:op-error op-error :snapshot @snapshot :snapshot-error snapshot-error}))
                  (fn [{:keys [op-error snapshot snapshot-error]} error]
-                   (swap! state assoc :busy false)
                    (when snapshot (apply-snapshot! ctx snapshot))
                    (cond
                      error (set-error! ctx error)
@@ -132,10 +134,11 @@
   (mutate! ctx "Deleting entry…" #(app/delete-entry svc id)))
 
 (defn show-error!
-  "Say in the status line what a handler threw, and leave the busy state, so
-  the window carries on."
+  "Say in the status line what a handler threw. The busy flag belongs to the
+  running use case, whose own completion clears it; clearing it here would
+  let a second mutation start alongside it."
   [{:keys [state]} e]
-  (swap! state assoc :busy false :status (vm/error-status (or (ex-message e) (pr-str e)))))
+  (swap! state assoc :status (vm/error-status (or (ex-message e) (pr-str e)))))
 
 (defn tracker [svc owner]
   {:svc svc :owner owner :lookup (task/latest)

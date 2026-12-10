@@ -131,6 +131,15 @@
         (wait "a refresh" (status-is ""))
         (fn [] (check "load excluded the mutation" nil (running state)))
 
+        ;; An unrelated handler error must not reopen the controls mid-mutation.
+        (fn [] (a/click! "start-stop")
+               (@qt/on-error (ex-info "unrelated" {}) {:phase :handler})
+               (check "a handler error keeps the mutation exclusive" true
+                      (:busy @(:state @tracker/current))))
+        (wait "the guarded start" (status-is "Starting timer complete."))
+        (fn [] (a/click! "start-stop"))
+        (wait "its stop" (status-is "Stopping timer complete."))
+
         (fn [] (qt/later! (fn [] (throw (ex-info "a handler bug" {})))))
         (wait "a handler's error in the status line" (status-is "Error: a handler bug"))
         (fn [] (check "and the window carries on" "Start" (a/text "start-stop")))]
