@@ -36,7 +36,7 @@
                     :enabled (and (not (:loading tasks)) (:task-enabled c))
                     :on {:activated #(t/task-selected! ctx %)}}]]
       [:QCheckBox {:object-name "billable" :text "Billable" :checked (boolean (:billable form))
-                   :enabled (:inputs-enabled c) :on {:clicked #(t/set-billable! ctx (qt/get (qt/find (:owner ctx) "billable") :checked))}}]
+                   :enabled (:inputs-enabled c) :on {"clicked(bool)" #(t/set-billable! ctx %)}}]
       [:QWidget {:layout :hbox}
        [:QLabel {:id :elapsed :object-name "elapsed" :style-sheet "font-size: 30px; font-weight: bold;"}]
        (button "start-stop" (if running "Stop" "Start") (:primary-enabled c) #(t/toggle! ctx))

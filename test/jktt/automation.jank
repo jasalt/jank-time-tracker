@@ -8,6 +8,8 @@
 (defn- widget [name] (qt/find (:owner @tracker/current) name))
 (defn exists? [name] (some? (widget name)))
 (defn click! [name] (n/with [b QPushButton (widget name)] (cpp/.click b) nil))
+(defn toggle! [name] (n/with [b QCheckBox (widget name)] (cpp/.click b) nil))
+(defn checked? [name] (qt/get (widget name) :checked))
 (defn type! [name text]
   (n/with [e QLineEdit (widget name)]
     (cpp/.selectAll e)

@@ -83,12 +83,15 @@
         (fn [] (check "selection survives lookup failure" "Task t2" (a/text "task")))
         (fn [] (swap! state update :failures dissoc :tasks)
                (swap! state assoc-in [:tasks "p1"] [(first (get fake/tasks "p1"))]))
+        (fn [] (a/toggle! "billable"))
+        (fn [] (check "billable unchecked in the form" [false false]
+                      [(a/checked? "billable") (get-in @(:state @tracker/current) [:form :billable])]))
         (fn [] (a/type! "description" "GUI work, revised"))
         (fn [] (a/click! "save"))
         (wait "the save" (status-is "Saving timer complete."))
         (wait "the unlisted task" (fn [] (= "Task t2" (a/text "task"))))
         (fn [] (check "save preserved the task" "t2" (:task-id (running state))))
-        (fn [] (check "saved" "GUI work, revised" (:description (running state))))
+        (fn [] (check "saved" ["GUI work, revised" false] ((juxt :description :billable) (running state))))
         (fn [] (a/screenshot! "target/screenshots/running.png"))
 
         (fn [] (a/click! "start-stop"))
