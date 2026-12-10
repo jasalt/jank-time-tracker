@@ -4,8 +4,8 @@
   as a user would, every step checked against the server's own state. Run by
   scripts/kimai-gui-e2e.sh, which configures a disposable config first."
   (:require [clojure.string :as str]
-            [glimmer-qt.automation :as a]
-            [glimmer-qt.core :as qt]
+            [jktt.automation :as a]
+            [jank-qt.core :as qt]
             [jktt.app :as app]
             [jktt.chrono :as chrono]
             [jktt.config :as config]

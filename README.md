@@ -6,7 +6,7 @@ and use the same configuration.
 
 - `jktt`: the command-line client for managing timers and querying entries, projects and tasks.
 - `jktt-qt`: the desktop tracker, a Qt Widgets window built with
-  [glimmer](https://github.com/jasalt/jankyard/tree/master/glimmer) and [glimmer-qt](https://github.com/jasalt/jankyard/tree/master/glimmer-qt).
+  the **jank-qt** kernel and its declarative `ui` layer.
   It has the tracker form (description, project, task/activity, billable),
   the elapsed clock, Start/Stop and Save changes, recent entries with Continue
   and Delete, the Today total, Refresh, and a status line.
@@ -15,8 +15,7 @@ and use the same configuration.
 
 ## Requirements
 
-- A [jankyard](https://github.com/jasalt/jankyard) checkout next to this one, for glimmer and
-  glimmer-qt (or set `GLIMMER=/path/to/jankyard`).
+- For the desktop targets, a sibling `../jank-qt` checkout (or set `JANK_QT=/path/to/jank-qt`).
 - Either **[devenv](https://devenv.sh)** (recommended) or a manual setup.
   - devenv: a [jank](https://github.com/jank-lang/jank) checkout next to this
     one (`../jank`). Run `devenv shell` (or `devenv shell -- ./build.sh`): it
@@ -79,36 +78,10 @@ timer. Start, stop, save, continue and delete only change this process's data.
 From this directory, `brepl -e '(keys (:entries @jktt.gui-dev/state))'`
 inspects the fixture over localhost nREPL (`.nrepl-port`). To restore the sample
 data, run `brepl -e '(jktt.gui-dev/reset-fixtures!)'` and click **Refresh**.
-To edit the layout live, re-evaluate the `jktt.qt/tracker-view` definition in
-`src/jktt/qt.jank`, then evaluate `(glimmer.core/reload!)` in the fixture REPL.
-The existing root calls the new view with the same form state, handlers and
-clock. To change what a button or field does, re-evaluate its action
-(`toggle!`, `save!`, `load!`, `project-selected!`, ...): the window's handlers
-call the actions through their vars, so the new definition applies on the
-next click, with no reload. `@jktt.qt/current` is the running tracker's
-context (`:state`, `:now`, `:svc`). The **Refresh** button reloads provider
-data, not code. Closing the window ends the development process.
-
-- A handler that throws doesn't end the session: the window keeps running
-  and shows the error in its status line, as `jktt-qt` does too. gui-dev also
-  prints the exception, and `@jktt.gui-dev/last-error` holds it.
-- jank has no `load-file` (or `load-string`), so `brepl -f` fails. Send the
-  forms you changed on stdin instead: `brepl < edit.jank`, with
-  `(in-ns 'jktt.qt)` as its first form. Not the whole of `qt.jank`: over
-  nREPL, jank rejects a macro whose syntax-quote uses `~@` ("`clojure.core/concat*`
-  is private"), as `failure` does.
-- jank's nREPL captures the process's stdout and stderr while an eval runs, so
-  whatever any thread prints meanwhile (the GUI thread included) arrives in
-  that eval's response, not in the terminal.
-- Any Qt widget class listed in glimmer-qt's `reflect.hpp` is a tag
-  (`:qt/QSpinBox`, ...), and every tag takes its class's properties and
-  signals (see glimmer-qt's README). `glimmer-qt.widget/register!` adds a tag
-  of your own from the REPL, without a restart.
-- gui-dev loads compiled modules from `target/_cache`, which only AOT builds
-  write. After changing glimmer, glimmer-qt or `src/`, run `./build.sh qt`
-  first: otherwise the JIT compiles every changed module at startup, which
-  took about 2.5 minutes to the nREPL port here for all of glimmer and
-  glimmer-qt, against about 15 seconds from a warm cache.
+To edit the layout live, redefine `jktt.qt/tracker-view` or `jktt.qt/recent-view`, then run
+`(jank-qt.core/gui #(jktt.qt/render! @jktt.qt/current))`. For controller behavior,
+redefine the action in `src/jktt/tracker.jank`. Refresh reloads provider data, not code.
+Handler errors appear in the status line and `@jktt.gui-dev/last-error`.
 
 ### REPL connection from Lima VM host
 
@@ -132,7 +105,7 @@ ssh -F "$HOME/.lima/default/ssh.config" -o ExitOnForwardFailure=yes -N \
 In another **host** terminal, verify the window or restore the fixtures:
 
 ```sh
-brepl -h 127.0.0.1 -p 7888 -e '(some? @glimmer-qt.core/window)'  # => true
+brepl -h 127.0.0.1 -p 7888 -e '(some? @jktt.qt/current)'  # => true
 brepl -h 127.0.0.1 -p 7888 -e '(jktt.gui-dev/reset-fixtures!)'  # then click Refresh
 ```
 
@@ -145,7 +118,8 @@ The CLI and desktop window use the same application and domain logic. What
 is still C++, and why, is in [`docs/boundary.md`](docs/boundary.md).
 
 ```
-jktt.cli, jktt.qt ──→ jktt.app ──→ jktt.domain
+jktt.qt → jktt.tracker ─┐
+jktt.cli ──────────────┴─→ jktt.app ──→ jktt.domain
 jktt.clockify, jktt.kimai, jktt.config, jktt.curl ──→ jktt.domain, jktt.http
 ```
 
@@ -159,23 +133,24 @@ jktt.clockify, jktt.kimai, jktt.config, jktt.curl ──→ jktt.domain, jktt.ht
 | `src/jktt/config.jank` | Configuration file and environment overrides |
 | `src/jktt/cli.jank` | The `jktt` commands |
 | `src/jktt/view_model.jank` | Toolkit-independent view rules: option labels, entry text, enablement, status lines |
-| `src/jktt/qt.jank` | The window. Use cases run in worker futures and answer on the GUI thread; loads and mutations are serialized; a sequence number drops stale task lists |
+| `src/jktt/qt.jank` | The jank-qt window, native combo/scroll integration and a clock tick independent of row rendering |
+| `src/jktt/tracker.jank` | Desktop controller. `jank-qt.task` delivers provider results on the GUI thread; loads/mutations are serialized and a latest-task slot suppresses obsolete lookups |
 
 ## Testing
 
-- `./run-tests`: 51 tests, 202 assertions. Time, config, JSON transport
+- `./run-tests`: 55 tests, 217 assertions. Time, config, JSON transport
   (against a local python3 server), Clockify and Kimai contracts (against an
   in-memory transport), use cases and CLI (against an in-memory provider), and
   the view model.
-- `./run-smoke`: 30 assertions through the real window over the in-memory
+- `./run-smoke`: 32 assertions through the real window over the in-memory
   provider: loading, the form, start, save, stop, continue, delete, an error,
   refresh and a handler that throws, with screenshots in `target/screenshots`.
-- The latest Kimai run, [`test-results/2026-12-01T18-50-42Z`](test-results/2026-12-01T18-50-42Z/README.md):
+- Archived pre-migration Kimai run, [`test-results/2026-12-01T18-50-42Z`](test-results/2026-12-01T18-50-42Z/README.md):
   CLI 33/33, window 13/13 against Kimai 2.69.
 
 ## Memory
 
-`jktt-qt` idle with Kimai data loaded, on Xvfb:
+Pre-migration `jktt-qt` idle with Kimai data loaded, on Xvfb:
 80 MB RSS / 70 MB PSS ([evidence](test-results/2026-12-01T18-50-42Z/README.md#memory)).
 About 23 MB comes from the jank runtime, mostly
 the garbage-collected heap filled while `clojure.core` loads.
@@ -214,4 +189,4 @@ What it took, as of jank 0.1-alpha:
 ## Credits
 
 - [mr-clean](https://bitbucket.org/sonwh98/mr-clean/) and
-  [glimmer](https://github.com/jolt-lang/glimmer) for the reactive model.
+  [glimmer](https://github.com/jolt-lang/glimmer) for the original frontend, preserved on branch `archive/pre-jank-qt`.

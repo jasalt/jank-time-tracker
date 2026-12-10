@@ -9,25 +9,29 @@
 # Run inside `devenv shell` (see devenv.nix), or see tools/jank-env.sh for the
 # legacy system-library setup.
 # Env: JANK (jank executable, default: jank on PATH), OPT (default: 2),
-#      GLIMMER (jankyard checkout holding glimmer and glimmer-qt, default:
-#      ../jankyard)
+#      JANK_QT (jank-qt checkout, default: ../jank-qt)
 set -euo pipefail
 cd "$(dirname "$0")"
 source tools/jank-env.sh
 
 OPT=${OPT:-2}
-GLIMMER=${GLIMMER:-../jankyard}
+JANK_QT=${JANK_QT:-../jank-qt}
 what=${1:-all}
+
+if [[ $what != cli && ! -f $JANK_QT/src/jank_qt/core.jank ]]; then
+  echo "Cannot find jank-qt at $JANK_QT. Set JANK_QT to its checkout." >&2
+  exit 1
+fi
 
 # jank caches each compiled module by its .jank source, so a change to a header
 # it includes would go unnoticed: drop the cache when a header is newer.
-if [[ -d target/_cache && -n $(find src "$GLIMMER/glimmer-qt/src" -name '*.hpp' -newer target/_cache) ]]; then
+if [[ $what != cli && -d target/_cache && -n $(find src "$JANK_QT/src" -name '*.hpp' -newer target/_cache) ]]; then
   rm -rf target/_cache
 fi
 
 qt_build() { # qt_build NAMESPACE NAME MODULE-PATH
-  "$JANK" -O"$OPT" "${qt_flags[@]}" "${curl_flags[@]}" -I src -I "$GLIMMER/glimmer-qt/src" \
-    --module-path "$GLIMMER/glimmer/src:$GLIMMER/glimmer-qt/src:$3" \
+  "$JANK" -O"$OPT" "${qt_flags[@]}" "${curl_flags[@]}" -I src -I "$JANK_QT/src" \
+    --module-path "$JANK_QT/src:$3" \
     compile "$1" --name "$2"
   echo "built target/$2"
 }
@@ -41,8 +45,8 @@ if [[ $what == gui-dev ]]; then
       fi ;;
   esac
   echo 'Starting the fixture window and local nREPL (first JIT startup may take a moment)…' >&2
-  exec "$JANK" "${qt_flags[@]}" "${curl_flags[@]}" -I src -I "$GLIMMER/glimmer-qt/src" \
-    --module-path "$GLIMMER/glimmer/src:$GLIMMER/glimmer-qt/src:src:test" \
+  exec "$JANK" "${qt_flags[@]}" "${curl_flags[@]}" -I src -I "$JANK_QT/src" \
+    --module-path "$JANK_QT/src:src:test" \
     run-main jktt.gui-dev
 fi
 

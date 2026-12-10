@@ -1,0 +1,144 @@
+(ns jktt.tracker
+  "Desktop controller. All state changes happen on the GUI thread; providers run in tasks."
+  (:require [jank-qt.task :as task]
+            [jktt.app :as app]
+            [jktt.view-model :as vm]))
+
+(defmacro ^:private failure
+  "Evaluate `body`: nil, or the message of whatever it threw."
+  [& body]
+  `(try ~@body nil
+        (catch cpp/jank.runtime.object_ref e# (or (ex-message e#) (pr-str e#)))
+        (catch cpp/jank.error_ref e# (str (.-message (cpp/* e#))))
+        (catch cpp/std.exception e# (str (.what e#)))))
+
+(def ^:private empty-form {:description "" :project-id "" :task-id "" :billable false})
+
+(defn- set-busy! [{:keys [state]} message]
+  (swap! state assoc :busy true :status message))
+
+(defn- set-error! [{:keys [state]} message]
+  (swap! state assoc :status (vm/error-status message)))
+
+(defn- reset-tasks! [{:keys [state lookup]}]
+  (when-let [pending @lookup] (task/cancel! pending))
+  (swap! state #(-> % (assoc :tasks {:items [] :loading false})
+                      (assoc-in [:form :task-id] ""))))
+
+(defn- load-tasks! [{:keys [svc state owner lookup] :as ctx} project-id]
+  (swap! state assoc :tasks {:items [] :loading true})
+  (task/run! lookup (fn [_] (app/tasks svc project-id))
+             {:owner owner
+              :on-done #(swap! state assoc :tasks {:items % :loading false})
+              :on-error (fn [e]
+                          (swap! state assoc :tasks {:items [] :loading false})
+                          (set-error! ctx (ex-message e)))}))
+
+(defn- background! [{:keys [owner]} work deliver]
+  (task/start! (fn [_] (work)) {:owner owner :on-done #(deliver % nil)
+                                :on-error #(deliver nil (ex-message %))}))
+
+(defn- apply-snapshot! [{:keys [svc state] :as ctx} snapshot]
+  (let [was-running (some? (get-in @state [:snapshot :running]))
+        running (:running snapshot)]
+    (swap! state assoc :snapshot snapshot :loaded true)
+    (cond
+      running
+      (do (swap! state assoc :form (select-keys running [:description :project-id :task-id :billable]))
+          (if (seq (:project-id running))
+            (load-tasks! ctx (:project-id running))
+            (reset-tasks! ctx)))
+      was-running
+      (do (swap! state assoc :form empty-form)
+          (reset-tasks! ctx)))))
+
+(defn load!
+  "Load a fresh snapshot, unless a use case is under way."
+  [{:keys [svc state] :as ctx}]
+  (when-not (:busy @state)
+    (set-busy! ctx "Loading tracker…")
+    (background! ctx #(app/snapshot svc app/default-limit)
+                 (fn [snapshot error]
+                   (swap! state assoc :busy false)
+                   (if error
+                     (set-error! ctx error)
+                     (do (apply-snapshot! ctx snapshot)
+                         (swap! state assoc :status "")))))))
+
+(defn- mutate!
+  "Run `operation` on a worker and then load a fresh snapshot, showing `status`
+  meanwhile, unless a use case is under way."
+  [{:keys [svc state] :as ctx} status operation]
+  (when-not (:busy @state)
+    (set-busy! ctx status)
+    (background! ctx (fn []
+                   (let [op-error (failure (operation))
+                         snapshot (volatile! nil)
+                         snapshot-error (failure (vreset! snapshot (app/snapshot svc app/default-limit)))]
+                     {:op-error op-error :snapshot @snapshot :snapshot-error snapshot-error}))
+                 (fn [{:keys [op-error snapshot snapshot-error]} error]
+                   (swap! state assoc :busy false)
+                   (when snapshot (apply-snapshot! ctx snapshot))
+                   (cond
+                     error (set-error! ctx error)
+                     op-error (set-error! ctx op-error)
+                     (nil? snapshot) (set-error! ctx snapshot-error)
+                     :else (swap! state assoc :status (vm/completed-status status)))))))
+
+(defn toggle!
+  "Stop the running timer, or start one from the form."
+  [{:keys [svc state] :as ctx}]
+  (if (get-in @state [:snapshot :running])
+    (mutate! ctx "Stopping timer…" #(app/stop svc))
+    (let [form (:form @state)] (mutate! ctx "Starting timer…" #(app/start svc form)))))
+
+(defn save!
+  "Save the form to the running timer."
+  [{:keys [svc state] :as ctx}]
+  (when (get-in @state [:snapshot :running])
+    (let [form (:form @state)] (mutate! ctx "Saving timer…" #(app/update-running svc form)))))
+
+(defn project-selected!
+  "Take the project at `index` of the project options, and look up its tasks."
+  [{:keys [state] :as ctx} index]
+  (let [options (vm/project-options (get-in @state [:snapshot :projects]))]
+    (when (<= 0 index (dec (count options)))
+      (let [id (:id (nth options index))]
+        (if (empty? id)
+          (do (swap! state update :form assoc :project-id "" :billable false)
+              (reset-tasks! ctx))
+          (let [project (first (filter #(= id (:id %)) (get-in @state [:snapshot :projects])))]
+            (swap! state update :form assoc :project-id id :task-id ""
+                   :billable (boolean (:billable project)))
+            (load-tasks! ctx id)))))))
+
+(defn task-selected!
+  "Take the task at `index` of the task options."
+  [{:keys [state]} index]
+  (let [options (vm/task-options (get-in @state [:tasks :items]) (get-in @state [:form :task-id]))]
+    (when (<= 0 index (dec (count options)))
+      (swap! state assoc-in [:form :task-id] (:id (nth options index))))))
+
+(defn describe! [{:keys [state]} text]
+  (swap! state assoc-in [:form :description] text))
+
+(defn set-billable! [{:keys [state]} billable]
+  (swap! state assoc-in [:form :billable] billable))
+
+(defn continue-entry! [{:keys [svc] :as ctx} id]
+  (mutate! ctx "Continuing entry…" #(app/continue-entry svc id)))
+
+(defn delete-entry! [{:keys [svc] :as ctx} id]
+  (mutate! ctx "Deleting entry…" #(app/delete-entry svc id)))
+
+(defn show-error!
+  "Say in the status line what a handler threw, and leave the busy state, so
+  the window carries on."
+  [{:keys [state]} e]
+  (swap! state assoc :busy false :status (vm/error-status (or (ex-message e) (pr-str e)))))
+
+(defn tracker [svc owner]
+  {:svc svc :owner owner :lookup (task/latest)
+   :state (atom {:snapshot {:running nil :entries [] :projects []}
+                 :loaded false :busy false :status "" :form empty-form
+                 :tasks {:items [] :loading false}})})

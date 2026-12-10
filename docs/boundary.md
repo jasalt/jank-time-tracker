@@ -18,7 +18,7 @@ When code crosses the boundary, update this file, citing the commit that moved i
 ## What is still C++, and why
 
 None: jank-time-tracker has no C++ of its own. It calls libc, libcurl and Qt
-(through glimmer-qt, whose C++ is jankyard's) from jank.
+(through the sibling jank-qt kernel and its typed native calls) from jank.
 
 No code is in C++ for performance.
 

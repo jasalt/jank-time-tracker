@@ -3,8 +3,8 @@
   choosing, clicking and reading go through Qt. Headless with
   QT_QPA_PLATFORM=offscreen. Build and run with ./run-smoke."
   (:require [clojure.string :as str]
-            [glimmer-qt.automation :as a]
-            [glimmer-qt.core :as qt]
+            [jktt.automation :as a]
+            [jank-qt.core :as qt]
             [jktt.app :as app]
             [jktt.chrono :as chrono]
             [jktt.config :as config]
@@ -61,6 +61,11 @@
         (fn [] (check "projects offered" "No project" (a/text "project")))
         (fn [] (a/screenshot! "target/screenshots/idle.png"))
 
+        ;; No queued result can be delivered until this GUI turn ends.
+        (fn [] (a/choose! "project" 1) (a/choose! "project" 2) (a/choose! "project" 0))
+        (fn [] (check "clearing project discarded both lookups"
+                      ["No project" "No task" {:items [] :loading false}]
+                      [(a/text "project") (a/text "task") (:tasks @(:state @tracker/current))]))
         (fn [] (a/type! "description" "GUI work"))
         (fn [] (a/choose! "project" 1))
         (wait "the project's tasks" (fn [] (= "No task" (a/text "task"))))
@@ -101,8 +106,11 @@
         (wait "the delete" (status-is "Deleting entry complete."))
         (fn [] (check "deleted" [false nil] [(a/exists? "continue-b") (get-in @state [:entries "b"])]))
 
-        (fn [] (a/click! "start-stop"))
-        (wait "another stop" (status-is "Stopping timer complete."))
+        ;; Continue stops the running entry before starting its replacement.
+        (fn [] (swap! state assoc-in [:failures :start-timer] "offline") (a/click! "continue-a"))
+        (wait "partial continue failure" (status-is "Error: current timer stopped, but replacement could not be started: offline"))
+        (fn [] (check "snapshot reflects the successful stop" ["Start" nil]
+                      [(a/text "start-stop") (running state)]))
         (fn [] (swap! state assoc-in [:failures :start-timer] "Fake API returned status 400"))
         (fn [] (a/click! "start-stop"))
         (wait "an error" (status-is "Error: start timer: Fake API returned status 400"))

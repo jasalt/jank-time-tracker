@@ -6,4 +6,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ./build.sh smoke
 mkdir -p target/screenshots
-QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen} exec target/jktt-qt-smoke
+# jank may print an uncaught setup error but return zero. Require the runner's
+# success summary as well as a successful process exit.
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen} target/jktt-qt-smoke 2>&1 | tee "$log"
+grep -Eq '^assertions: [1-9][0-9]* passed / 0 failed$' "$log"

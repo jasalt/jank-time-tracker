@@ -1,0 +1,24 @@
+(ns jktt.automation
+  "Drive tracker widgets on the GUI thread, not controller functions."
+  (:require [jktt.qt :as tracker]
+            [jank-qt.core :as qt]
+            [jank-qt.native :as n])
+  (:include "jank_qt/typed.hpp" "QPixmap"))
+
+(defn- widget [name] (qt/find (:owner @tracker/current) name))
+(defn exists? [name] (some? (widget name)))
+(defn click! [name] (n/with [b QPushButton (widget name)] (cpp/.click b) nil))
+(defn type! [name text]
+  (n/with [e QLineEdit (widget name)]
+    (cpp/.selectAll e)
+    (cpp/.insert e (str text)) nil))
+(defn choose! [name index]
+  (n/with [c QComboBox (widget name)]
+    (cpp/.setCurrentIndex c (cpp/cast cpp/int index))
+    (cpp/.activated c (cpp/cast cpp/int index)) nil))
+(defn text [name]
+  (qt/get (widget name) (if (#{"project" "task"} name) :current-text :text)))
+(defn screenshot! [path]
+  (n/with [w QWidget (:owner @tracker/current)]
+    (when-not (cpp/.save (cpp/.grab w) (cpp/jqt.conv.to_qstring path))
+      (throw (ex-info "Could not save screenshot" {:path path})))))

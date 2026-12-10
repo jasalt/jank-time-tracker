@@ -1,7 +1,7 @@
 (ns jktt.gui-dev
   "Interactive Qt tracker with disposable fixture data and a local nREPL."
   (:require [jank.nrepl.server.core :as repl]
-            [glimmer-qt.core :as qt-core]
+            [jank-qt.core :as qt-core]
             [jktt.app :as app]
             [jktt.chrono :as chrono]
             [jktt.config :as config]
@@ -31,7 +31,7 @@
   last-error."
   [e]
   (reset! last-error e)
-  (qt-core/print-error e))
+  (qt-core/print-error e {:phase :handler}))
 
 (defn -main [& _]
   (let [error (try

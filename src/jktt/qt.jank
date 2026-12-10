@@ -1,320 +1,143 @@
 (ns jktt.qt
-  "The desktop tracker, jktt-qt: ztt's Qt view as a glimmer app over
-  glimmer-qt. Use cases run on a worker thread and their results come back to
-  the GUI thread through glimmer-qt.core/later!; only task lookups may overlap,
-  so only they need a sequence number to discard stale answers."
-  (:require [clojure.string :as str]
-            [glimmer.core :as ui]
-            [glimmer.ratom :as r]
-            [glimmer-qt.core :as qt]
+  "Qt Widgets frontend. The controller owns data; Qt handles stay in this namespace."
+  (:require [jank-qt.core :as qt]
+            [jank-qt.native :as native]
+            [jank-qt.ui :as ui]
             [jktt.app :as app]
-            [jktt.chrono :as chrono]
             [jktt.config :as config]
             [jktt.curl :as curl]
+            [jktt.chrono :as chrono]
             [jktt.domain :as d]
+            [jktt.tracker :as t]
             [jktt.view-model :as vm])
-  (:include "cstdlib"))
+  (:include "cstdlib" "jank_qt/typed.hpp"))
 
-(def window-title "Jank Time Tracker")
+(defonce current (atom nil))
 
-(def ^:private muted "#6b7480")
+(defn- button [id text enabled f]
+  [:QPushButton {:object-name id :text text :enabled enabled :on {:clicked f}}])
 
-(defn- card-style [id]
-  (str "#" id " { background: palette(base); border: 1px solid palette(mid); border-radius: 8px; }"))
+(defn tracker-view [{:keys [state] :as ctx}]
+  (let [{:keys [form busy snapshot status tasks]} @state
+        running (some? (:running snapshot))
+        c (vm/controls running busy (boolean (seq (:project-id form))))]
+    [:QWidget {:layout [:vbox {:spacing 8 :margins 12}]}
+     [:QGroupBox {:title "Tracker" :layout :vbox}
+      [:QLabel {:text "What are you working on?"}]
+      [:QLineEdit {:object-name "description" :text (or (:description form) "")
+                   :enabled (:inputs-enabled c) :on {:text-edited #(t/describe! ctx %)
+                                                      :return-pressed #(t/toggle! ctx)}}]
+      [:QWidget {:layout :hbox}
+       [:QLabel {:text "Project"}]
+       [:QComboBox {:id :project :object-name "project" :stretch 1 :enabled (:inputs-enabled c)
+                    :on {:activated #(t/project-selected! ctx %)}}]
+       [:QLabel {:text "Task / activity"}]
+       [:QComboBox {:id :task :object-name "task" :stretch 1
+                    :enabled (and (not (:loading tasks)) (:task-enabled c))
+                    :on {:activated #(t/task-selected! ctx %)}}]]
+      [:QCheckBox {:object-name "billable" :text "Billable" :checked (boolean (:billable form))
+                   :enabled (:inputs-enabled c) :on {:clicked #(t/set-billable! ctx (qt/get (qt/find (:owner ctx) "billable") :checked))}}]
+      [:QWidget {:layout :hbox}
+       [:QLabel {:id :elapsed :object-name "elapsed" :style-sheet "font-size: 30px; font-weight: bold;"}]
+       (button "start-stop" (if running "Stop" "Start") (:primary-enabled c) #(t/toggle! ctx))
+       (button "save" "Save changes" (:save-enabled c) #(t/save! ctx))]]
+     [:QWidget {:layout :hbox} [:QLabel {:text "Recent entries" :stretch 1}]
+      [:QLabel {:id :today :object-name "today"}]
+      (button "refresh" "Refresh" (:refresh-enabled c) #(t/load! ctx))]
+     [:QScrollArea {:id :scroll :widget-resizable true :stretch 1}]
+     [:QLabel {:object-name "status" :text status :word-wrap true}]]))
 
-(defmacro ^:private failure
-  "Evaluate `body`: nil, or the message of whatever it threw."
-  [& body]
-  `(try ~@body nil
-        (catch cpp/jank.runtime.object_ref e# (or (ex-message e#) (pr-str e#)))
-        (catch cpp/jank.error_ref e# (str (.-message (cpp/* e#))))
-        (catch cpp/std.exception e# (str (.what e#)))))
+(defn- recent-view [{:keys [svc state] :as ctx}]
+  (let [{:keys [snapshot busy loaded]} @state
+        {:keys [projects entries]} snapshot zone (get-in svc [:clock :zone])]
+    [:QWidget {:layout :vbox}
+     (if (seq entries)
+       (for [e entries]
+         (let [id (:id e)]
+           [:QGroupBox {:key id :layout :vbox}
+            [:QLabel {:object-name (str "title-" id) :text (vm/entry-title e)}]
+            [:QLabel {:text (vm/entry-context projects e)}]
+            [:QWidget {:layout :hbox}
+             [:QLabel {:stretch 1 :text (vm/entry-metadata e (:end e) zone)}]
+             (button (str "continue-" id) "Continue" (not busy) #(t/continue-entry! ctx id))
+             (button (str "delete-" id) "Delete" (not busy) #(t/delete-entry! ctx id))]]))
+       [:QLabel {:text (if (and busy (not loaded)) "Loading…" "No recent entries.")}])
+     [:QWidget {:stretch 1}]]))
 
-(defn- background!
-  "Run (work) on a worker thread, then (deliver value error) on the GUI thread:
-  its value, or nil and the message of what it threw. Nothing may escape a
-  jank future: that ends the process."
-  [work deliver]
-  (future
-    (let [value (volatile! nil)
-          error (failure (vreset! value (work)))]
-      ;; later! throws once the window has closed; the answer is then unwanted
-      (failure (qt/later! #(deliver @value error))))))
+(defn- sync-combo! [id items selected]
+  (when-not (= items (qt/state id :items))
+    (native/with [combo QComboBox id]
+      (cpp/.clear combo)
+      (doseq [label items] (cpp/.addItem combo (str label))))
+    (qt/assoc-state! id :items items))
+  (qt/set-quiet! id :current-index selected))
 
-(def ^:private empty-form {:description "" :project-id "" :task-id "" :billable false})
+(defn- clock! [{:keys [svc state mount]}]
+  (let [{:keys [entries running]} (:snapshot @state)
+        now ((get-in svc [:clock :now])) zone (get-in svc [:clock :zone])
+        ids (ui/ids mount)]
+    (qt/set! (:elapsed ids) :text (chrono/format-clock (if running (d/elapsed running now) 0)))
+    (qt/set! (:today ids) :text (str "Today: " (chrono/format-clock
+                                                (d/today-total (cond-> entries running (conj running)) now zone))))))
 
-(defn- entry-row [entry projects controls now zone {:keys [continue! delete!]}]
-  (let [id (:id entry)
-        card (str "entry-" id)]
-    [:vbox {:id card :style (card-style card) :padding 10 :spacing 2}
-     [:label {:id (str "title-" id) :label (vm/entry-title entry) :font-weight 600}]
-     [:label {:label (vm/entry-context projects entry) :color muted}]
-     [:hbox {:spacing 8}
-      [:label {:label (vm/entry-metadata entry now zone) :hexpand true}]
-      [:button {:id (str "continue-" id) :label "Continue"
-                :sensitive (:entry-actions-enabled controls)
-                :on-click #(continue! id)}]
-      [:button {:id (str "delete-" id) :label "Delete"
-                :sensitive (:entry-actions-enabled controls)
-                :on-click #(delete! id)}]]]))
+(defn render! [{:keys [mount rows state] :as ctx}]
+  (ui/render! mount)
+  (ui/render! rows)
+  (let [{:keys [snapshot tasks form]} @state
+        ids (ui/ids mount)
+        projects (vm/project-options (:projects snapshot))
+        options (vm/task-options (:items tasks) (:task-id form))]
+    (sync-combo! (:project ids) (mapv :label projects) (vm/index-of projects (:project-id form)))
+    (sync-combo! (:task ids) (if (:loading tasks) [vm/loading-tasks] (mapv :label options))
+                 (if (:loading tasks) 0 (vm/index-of options (:task-id form)))))
+  (clock! ctx))
 
-(defn tracker-view
-  "Render the current tracker state. Redefine this function and call ui/reload!
-  to update a running window without rebuilding its state or clock."
-  [{:keys [snapshot busy status form tasks loaded]} now zone
-   {:keys [load! toggle! save! project-selected! task-selected! description! billable!] :as actions}]
-  (let [{:keys [running entries projects]} snapshot
-        controls (vm/controls (some? running) busy (seq (:project-id form)))
-        project-options (vm/project-options projects)
-        task-options (vm/task-options (:items tasks) (:task-id form))
-        today (d/today-total (cond-> entries running (conj running)) now zone)]
-    [:vbox {:padding 12 :spacing 10}
-     [:vbox {:id "tracker" :style (card-style "tracker") :padding 14 :spacing 8}
-      [:label {:label "Tracker" :font-size 16 :font-weight 600}]
-      [:hbox {:spacing 16}
-       [:vbox {:spacing 6 :hexpand true}
-        [:label {:label "What are you working on?" :font-weight 600}]
-        [:entry {:id "description" :text (:description form)
-                 :placeholder "What are you working on?"
-                 :sensitive (:inputs-enabled controls)
-                 :on-change description!
-                 :on-activate toggle!}]
-        [:hbox {:spacing 8}
-         [:vbox {:spacing 2 :hexpand true}
-          [:label {:label "Project"}]
-          [:combo {:id "project" :items (mapv :label project-options)
-                   :selected (vm/index-of project-options (:project-id form))
-                   :sensitive (:inputs-enabled controls)
-                   :on-select project-selected!}]]
-         [:vbox {:spacing 2 :hexpand true}
-          [:label {:label "Task / activity"}]
-          (if (:loading tasks)
-            [:combo {:id "task" :items [vm/loading-tasks] :selected 0 :sensitive false}]
-            [:combo {:id "task" :items (mapv :label task-options)
-                     :selected (vm/index-of task-options (:task-id form))
-                     :sensitive (:task-enabled controls)
-                     :on-select task-selected!}])]]
-        [:check {:id "billable" :label "Billable" :checked (:billable form)
-                 :sensitive (:inputs-enabled controls)
-                 :on-toggle billable!}]]
-       [:vbox {:spacing 8}
-        [:label {:id "elapsed" :label (chrono/format-clock (if running (d/elapsed running now) 0))
-                 :font-size 30 :font-weight 600}]
-        [:hbox {:spacing 8}
-         [:button {:id "start-stop" :label (if (:primary-is-stop controls) "Stop" "Start")
-                   :highlighted true :sensitive (:primary-enabled controls)
-                   :on-click toggle!}]
-         [:button {:id "save" :label "Save changes" :sensitive (:save-enabled controls)
-                   :on-click save!}]]]]]
-     [:hbox {:spacing 8}
-      [:label {:label "Recent entries" :font-weight 600 :hexpand true}]
-      [:label {:id "today" :label (str "Today: " (chrono/format-clock today))}]
-      [:button {:id "refresh" :label "Refresh" :sensitive (:refresh-enabled controls)
-                :on-click load!}]]
-     [:scroll {:id "entries" :spacing 8 :vexpand true}
-      (if (seq entries)
-        (for [entry entries]
-          ^{:key (:id entry)} [entry-row entry projects controls now zone actions])
-        [:label {:id "placeholder" :color muted
-                 :label (if (and busy (not loaded)) "Loading…" "No recent entries.")}])]
-     [:label {:id "status" :label status :wrap true}]]))
+(defn- tick! [ctx]
+  (when (identical? ctx @current)
+    (clock! ctx)
+    (qt/later! 1000 #(tick! ctx))))
 
-;; --- the tracker ---------------------------------------------------------------
-;; A tracker is a context map {:svc :state :now :zone :actions}. Its actions are
-;; the top-level fns below, each taking the context, and the handlers in
-;; :actions call them through their vars: redefining one at the REPL changes the
-;; running window on its next use, as redefining tracker-view and calling
-;; glimmer.core/reload! changes its layout.
-
-(defonce ^{:doc "The running tracker's context, for the REPL, or nil."} current (atom nil))
-
-(defn- set-busy! [{:keys [state]} message]
-  (swap! state assoc :busy true :status message))
-
-(defn- set-error! [{:keys [state]} message]
-  (swap! state assoc :status (vm/error-status message)))
-
-(defn- reset-tasks! [{:keys [state]}]
-  (swap! state #(-> % (update :task-seq inc)
-                    (assoc :tasks {:items [] :loading false})
-                    (assoc-in [:form :task-id] ""))))
-
-(defn- load-tasks!
-  "Look up `project-id`'s tasks. These lookups are the only use cases that may
-  overlap, so an answer for an older lookup or another project is dropped."
-  [{:keys [svc state] :as ctx} project-id]
-  (let [sequence (:task-seq (swap! state update :task-seq inc))]
-    (swap! state assoc :tasks {:items [] :loading true})
-    (background! #(app/tasks svc project-id)
-                 (fn [tasks error]
-                   (when (and (= sequence (:task-seq @state))
-                              (= project-id (get-in @state [:form :project-id])))
-                     (swap! state assoc :tasks {:items (or tasks []) :loading false})
-                     (when error (set-error! ctx error)))))))
-
-(defn- apply-snapshot! [{:keys [svc state now] :as ctx} snapshot]
-  (let [was-running (some? (get-in @state [:snapshot :running]))
-        running (:running snapshot)]
-    (swap! state assoc :snapshot snapshot :loaded true)
-    (reset! now ((get-in svc [:clock :now])))
-    (cond
-      running
-      (do (swap! state assoc :form (select-keys running [:description :project-id :task-id :billable]))
-          (if (seq (:project-id running))
-            (load-tasks! ctx (:project-id running))
-            (reset-tasks! ctx)))
-      was-running
-      (do (swap! state assoc :form empty-form)
-          (reset-tasks! ctx)))))
-
-(defn load!
-  "Load a fresh snapshot, unless a use case is under way."
-  [{:keys [svc state] :as ctx}]
-  (when-not (:busy @state)
-    (set-busy! ctx "Loading tracker…")
-    (background! #(app/snapshot svc app/default-limit)
-                 (fn [snapshot error]
-                   (swap! state assoc :busy false)
-                   (if error
-                     (set-error! ctx error)
-                     (do (apply-snapshot! ctx snapshot)
-                         (swap! state assoc :status "")))))))
-
-(defn- mutate!
-  "Run `operation` on a worker and then load a fresh snapshot, showing `status`
-  meanwhile, unless a use case is under way."
-  [{:keys [svc state] :as ctx} status operation]
-  (when-not (:busy @state)
-    (set-busy! ctx status)
-    (background! (fn []
-                   (let [op-error (failure (operation))
-                         snapshot (volatile! nil)
-                         snapshot-error (failure (vreset! snapshot (app/snapshot svc app/default-limit)))]
-                     {:op-error op-error :snapshot @snapshot :snapshot-error snapshot-error}))
-                 (fn [{:keys [op-error snapshot snapshot-error]} error]
-                   (swap! state assoc :busy false)
-                   (when snapshot (apply-snapshot! ctx snapshot))
-                   (cond
-                     error (set-error! ctx error)
-                     op-error (set-error! ctx op-error)
-                     (nil? snapshot) (set-error! ctx snapshot-error)
-                     :else (swap! state assoc :status (vm/completed-status status)))))))
-
-(defn toggle!
-  "Stop the running timer, or start one from the form."
-  [{:keys [svc state] :as ctx}]
-  (if (get-in @state [:snapshot :running])
-    (mutate! ctx "Stopping timer…" #(app/stop svc))
-    (let [form (:form @state)] (mutate! ctx "Starting timer…" #(app/start svc form)))))
-
-(defn save!
-  "Save the form to the running timer."
-  [{:keys [svc state] :as ctx}]
-  (when (get-in @state [:snapshot :running])
-    (let [form (:form @state)] (mutate! ctx "Saving timer…" #(app/update-running svc form)))))
-
-(defn project-selected!
-  "Take the project at `index` of the project options, and look up its tasks."
-  [{:keys [state] :as ctx} index]
-  (let [options (vm/project-options (get-in @state [:snapshot :projects]))]
-    (when (< index (count options))
-      (let [id (:id (nth options index))]
-        (if (empty? id)
-          (do (swap! state update :form assoc :project-id "" :billable false)
-              (reset-tasks! ctx))
-          (let [project (first (filter #(= id (:id %)) (get-in @state [:snapshot :projects])))]
-            (swap! state update :form assoc :project-id id :task-id ""
-                   :billable (boolean (:billable project)))
-            (load-tasks! ctx id)))))))
-
-(defn task-selected!
-  "Take the task at `index` of the task options."
-  [{:keys [state]} index]
-  (let [options (vm/task-options (get-in @state [:tasks :items]) (get-in @state [:form :task-id]))]
-    (when (< index (count options))
-      (swap! state assoc-in [:form :task-id] (:id (nth options index))))))
-
-(defn describe! [{:keys [state]} text]
-  (swap! state assoc-in [:form :description] text))
-
-(defn set-billable! [{:keys [state]} billable]
-  (swap! state assoc-in [:form :billable] billable))
-
-(defn continue-entry! [{:keys [svc] :as ctx} id]
-  (mutate! ctx "Continuing entry…" #(app/continue-entry svc id)))
-
-(defn delete-entry! [{:keys [svc] :as ctx} id]
-  (mutate! ctx "Deleting entry…" #(app/delete-entry svc id)))
-
-(defn- tick!
-  "Move the clock on, and again a second later."
-  [{:keys [svc now] :as ctx}]
-  (reset! now ((get-in svc [:clock :now])))
-  (qt/later! 1000 #(tick! ctx)))
-
-(defn show-error!
-  "Say in the status line what a handler threw, and leave the busy state, so
-  the window carries on."
-  [{:keys [state]} e]
-  (swap! state assoc :busy false :status (vm/error-status (or (ex-message e) (pr-str e)))))
-
-(defn- actions
-  "tracker-view's handlers over `ctx`. Each calls its action through the var,
-  so a redefinition applies on the next use; the map is made once, so the
-  handlers stay the same across renders."
-  [ctx]
-  {:load! #(load! ctx)
-   :toggle! #(toggle! ctx)
-   :save! #(save! ctx)
-   :project-selected! #(project-selected! ctx %)
-   :task-selected! #(task-selected! ctx %)
-   :description! #(describe! ctx %)
-   :billable! #(set-billable! ctx %)
-   :continue! #(continue-entry! ctx %)
-   :delete! #(delete-entry! ctx %)})
-
-(defn tracker
-  "A tracker over the service `svc`: its context map, ready for start!."
-  [svc]
-  (let [ctx {:svc svc
-             :state (r/atom {:snapshot {:running nil :entries [] :projects [] :today 0}
-                             :loaded false :busy false :status ""
-                             :form empty-form
-                             :tasks {:items [] :loading false}
-                             :task-seq 0})
-             :now (r/atom ((get-in svc [:clock :now])))
-             :zone (get-in svc [:clock :zone])}]
-    (assoc ctx :actions (actions ctx))))
-
-(defn start!
-  "Load the first snapshot and start the clock. On the GUI thread, once the
-  window shows."
-  [ctx]
-  (load! ctx)
-  (tick! ctx))
-
-(defn root
-  "The window's root component."
-  [{:keys [state now zone actions]}]
-  (tracker-view @state @now zone actions))
-
-(defn run-tracker
-  "Open the tracker window over `svc` and run until it closes. `opts` go to
-  glimmer.core/run; an :on-ready runs after the first load starts. A handler
-  that throws is reported in the status line (show-error!), then passed to
-  an :on-error, if there is one."
-  [svc & {:as opts}]
-  (let [ctx (tracker svc)
-        {:keys [on-ready on-error]} opts]
+(defn- setup! [svc {:keys [title on-ready]}]
+  (let [win (qt/make :QWidget {:window-title (or title "Jank Time Tracker") :layout :vbox
+                                :size {:width 850 :height 720}})
+        ctx (t/tracker svc win)
+        m (ui/mount! win #(tracker-view ctx))
+        rows (ui/mount! nil #(recent-view ctx))
+        ctx (assoc ctx :mount m :rows rows)
+        queued (atom false)]
+    (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)]
+      (cpp/.setWidget area contents) nil)
     (reset! current ctx)
-    (try
-      (apply ui/run #(root ctx)
-             (mapcat identity (merge {:title window-title :width 850 :height 720}
-                                     opts
-                                     {:on-ready #(do (start! ctx) (when on-ready (on-ready)))
-                                      :on-error #(do (show-error! ctx %) (when on-error (on-error %)))})))
-      (finally
-        (compare-and-set! current ctx nil)))))
+    (add-watch (:state ctx) ::render
+               (fn [_ _ old new]
+                 (when (and (not= old new) (compare-and-set! queued false true))
+                   (qt/later! #(do (reset! queued false) (render! ctx))))))
+    (render! ctx)
+    (qt/show! win)
+    (t/load! ctx)
+    (tick! ctx)
+    (when on-ready (on-ready))))
+
+(defn run-tracker [svc & {:as opts}]
+  (let [previous @qt/on-error
+        expired (atom false)]
+    (reset! qt/on-error (fn [e details]
+                          (when-let [ctx @current] (t/show-error! ctx e))
+                          (if-let [report (:on-error opts)] (report e) (previous e details))))
+    (try (qt/run! (fn []
+                    (when-let [ms (:auto-quit-ms opts)]
+                      (qt/later! ms #(do (reset! expired true) (qt/quit!))))
+                    (setup! svc opts)))
+         (when @expired (throw (ex-info "GUI test timed out" {})))
+         (finally
+           (when-let [ctx @current]
+             (remove-watch (:state ctx) ::render)
+             (qt/destroy! (:owner ctx))
+             ;; run! already drained deferred deletes before returning. Flush
+             ;; ours while the jank handler registry is still alive.
+             (cpp/jqt.drain_deletes))
+           (reset! current nil)
+           (reset! qt/on-error previous)))))
 
 (defn -main [& _]
   (run-tracker (app/service (app/registry curl/send!) (config/default-store)))
