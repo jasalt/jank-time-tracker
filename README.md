@@ -142,9 +142,11 @@ jktt.clockify, jktt.kimai, jktt.config, jktt.curl ──→ jktt.domain, jktt.ht
   (against a local python3 server), Clockify and Kimai contracts (against an
   in-memory transport), use cases and CLI (against an in-memory provider), and
   the view model.
-- `./run-smoke`: 32 assertions through the real window over the in-memory
+- `./run-smoke`: 37 assertions through the real window over the in-memory
   provider: loading, the form, start, save, stop, continue, delete, an error,
-  refresh and a handler that throws, with screenshots in `target/screenshots`.
+  refresh and a handler that throws; stale task lookups, partial Continue
+  failure, the busy guard under handler errors, and rows left alone while
+  typing. Screenshots go to `target/screenshots`.
 - Archived pre-migration Kimai run, [`test-results/2026-12-01T18-50-42Z`](test-results/2026-12-01T18-50-42Z/README.md):
   CLI 33/33, window 13/13 against Kimai 2.69.
 
