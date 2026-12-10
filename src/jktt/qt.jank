@@ -132,10 +132,7 @@
          (finally
            (when-let [ctx @current]
              (remove-watch (:state ctx) ::render)
-             (qt/destroy! (:owner ctx))
-             ;; run! already drained deferred deletes before returning. Flush
-             ;; ours while the jank handler registry is still alive.
-             (cpp/jqt.drain_deletes))
+             (qt/destroy! (:owner ctx)))
            (reset! current nil)
            (reset! qt/on-error previous)))))
 
