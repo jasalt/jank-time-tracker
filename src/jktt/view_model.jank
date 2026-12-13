@@ -65,15 +65,18 @@
                {:from from :to to :ms (- to from)
                 :client (if (str/blank? client) "No client" client)
                 :project (or (:name project) (entry-context [] e)) :title (entry-title e)})
-        total (fn [items] (reduce + 0 (map :ms items)))]
+        total (fn [items] (reduce + 0 (map :ms items)))
+        groups (sort-by first (group-by :client rows))]
     {:total (total rows)
      :days (mapv (fn [i]
-                   (let [a (bounds i) b (bounds (inc i))]
+                   (let [a (bounds i) b (bounds (inc i))
+                         overlap #(max 0 (- (min b (:to %)) (max a (:from %))))
+                         segments (mapv (fn [[_ items]] (reduce + 0 (map overlap items))) groups)]
                      {:date (subs (chrono/format-minutes zone a) 5 10)
-                      :ms (reduce + 0 (map #(max 0 (- (min b (:to %)) (max a (:from %)))) rows))}))
+                      :segments segments :ms (reduce + 0 segments)}))
                  (range 7))
      :clients (mapv (fn [[client items]] {:client client :ms (total items) :items items})
-                    (sort-by first (group-by :client rows)))}))
+                    groups)}))
 
 (defn controls
   "What the view enables. While busy everything is off; saving needs a running

@@ -1,0 +1,32 @@
+(ns jktt.settings
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.ui :as ui]
+            [jktt.config :as config]))
+
+(defn mount! [configs]
+  (let [{:keys [initial save]} (config/target-store configs)
+        prefs (atom initial)
+        {:keys [root ids]}
+        (ui/build [:QWidget {:layout :vbox}
+                   [:QGroupBox {:title "Statistics" :layout :vbox}
+                    [:QCheckBox {:id :enabled :object-name "target-enabled"
+                                 :text "Show daily target line" :checked (:enabled initial)}]
+                    [:QWidget {:layout :hbox}
+                     [:QLabel {:text "Daily target"}]
+                     [:QDoubleSpinBox {:id :hours :object-name "target-hours" :suffix " hours"
+                                       :minimum 0.25 :maximum 24.0 :single-step 0.25
+                                       :keyboard-tracking false :value (:hours initial)
+                                       :enabled (:enabled initial)}]
+                     [:QWidget {:stretch 1}]]
+                    [:QLabel {:id :error :word-wrap true :text-format :plain-text}]]
+                   [:QWidget {:stretch 1}]])
+        change! (fn [key value]
+                  (let [next (swap! prefs assoc key value)]
+                    (try (save next) (qt/set! (:error ids) :text "")
+                         (catch cpp/jank.runtime.object_ref e
+                           (qt/set! (:error ids) :text (str "Could not save settings: " (ex-message e)))))))]
+    (qt/on! (:enabled ids) :toggled (fn [enabled]
+                                      (qt/set! (:hours ids) :enabled enabled)
+                                      (change! :enabled enabled)))
+    (qt/on! (:hours ids) :value-changed #(change! :hours %))
+    {:root root :target-ms (fn [] (when (:enabled @prefs) (long (* 3600000 (:hours @prefs)))))}))

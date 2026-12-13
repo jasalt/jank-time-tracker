@@ -1,0 +1,73 @@
+(ns jktt.chart
+  "Stacked daily durations. Segments and target are in milliseconds."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.native :as n]
+            [cljn-qt.widget :as widget])
+  (:include "cljn_qt/typed.hpp" "cljn_qt/widget.hpp"))
+
+(def days ["Mon" "Tue" "Wed" "Thu" "Fri" "Sat" "Sun"])
+(def colors ["#377bc3" "#db8733" "#209987" "#a56ac3" "#d85c71" "#729437" "#53899c"])
+
+(defn color [i]
+  (or (get colors i)
+      (let [c (cpp/QColor.fromHsv (cpp/int (mod (* i 137) 360)) (cpp/int 165) (cpp/int 195))]
+        (cpp/jqt.conv.string (cpp/.name c)))))
+
+(defn hours [ms]
+  (let [m (quot ms 60000)] (format "{}:{:02}" (quot m 60) (rem m 60))))
+
+(defn- label! [x y text]
+  (cpp/.drawText (cpp/jqt_widget.painter) (cpp/int (- x 45)) (cpp/int (- y 11))
+                 (cpp/int 90) (cpp/int 22) (cpp/int cpp/Qt.AlignCenter)
+                 (cpp/jqt.conv.to_qstring text)) nil)
+
+(defn- line! [x y right bottom]
+  (cpp/.drawLine (cpp/jqt_widget.painter) (cpp/int x) (cpp/int y) (cpp/int right) (cpp/int bottom)) nil)
+
+(defn- paint! [id width height]
+  (when-let [{:keys [segments target hourly labels]} (qt/state id :plot)]
+    (let [values (mapv #(reduce + 0 %) segments)
+          peak (reduce max (max 3600000 (or target 0)) values)
+          step (* 60000 (cond hourly 60 (> peak 72000000) 600 (> peak 43200000) 240
+                               (> peak 18000000) 120 (> peak 7200000) 60 :else 30))
+          ticks (quot (+ peak (dec step)) step)
+          base (- height 32) slot (quot (- width 44) 7)
+          x #(+ 38 (quot slot 2) (* % slot))
+          y #(- base (quot (* % (- base 28)) (* step ticks)))]
+      (n/with [w QWidget id]
+        (let [p (cpp/& (cpp/jqt_widget.painter))
+              palette (cpp/.palette w)
+              ink (cpp/.color palette cpp/QPalette.WindowText)]
+          (doseq [i (range (inc ticks))]
+            (let [v (* i step) top (y v)]
+              (cpp/.setPen p (cpp/.color palette cpp/QPalette.Mid))
+              (cpp/.setOpacity p (cpp/double 0.55))
+              (line! 38 top (+ 38 (* 7 slot)) top)
+              (cpp/.setOpacity p (cpp/double 1.0))
+              (cpp/.setPen p ink)
+              (when (or (even? i) (>= (quot (- base 28) ticks) 20))
+                (label! 17 top (if (zero? (rem v 3600000)) (str (quot v 3600000) "h") (hours v))))))
+          (doseq [i (range 7)]
+            (let [v (values i) cx (x i) top (y v) half (quot slot 4)
+                  edges (vec (reductions + 0 (segments i)))]
+              (doseq [j (range (count (segments i)))]
+                (let [a (y (edges j)) b (y (edges (inc j)))]
+                  (when (> a b)
+                    (cpp/.fillRect p (cpp/int (- cx half)) (cpp/int b) (cpp/int (* 2 half)) (cpp/int (- a b))
+                                   (cpp/QColor (cpp/jqt.conv.to_qstring (color j)))))))
+              (cpp/.setPen p ink)
+              (label! cx (+ base 16) (if (and labels (> slot 85)) (labels i) (days i)))
+              (when (pos? v)
+                (let [anchor (if (and target (< v target) (< (- top (y target)) 24)) (y target) top)]
+                  (label! cx (- anchor 13) (hours v))))))
+          (when target
+            (cpp/.setPen p ink)
+            (doseq [left (range 38 (+ 38 (* 7 slot)) 10)]
+              (line! left (y target) (+ left 6) (y target))))
+          nil)))))
+
+(widget/defwidget JkttWeeklyChart :QWidget {:paint-event #'paint!})
+
+(defn display! [id plot]
+  (qt/assoc-state! id :plot plot)
+  (qt/invoke! id :update))

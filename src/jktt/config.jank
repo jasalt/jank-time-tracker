@@ -157,6 +157,21 @@
                (throw (ex-info error {:kind :config-io})))
              nil))})
 
+(defn target-store
+  "Separate desktop preferences from gtt credentials. Fixtures stay in memory."
+  [configs]
+  (let [path (when (:path configs) (str (:path configs) ".target.json"))
+        value (volatile! nil)
+        text (when path (read-file path))
+        _ (when text (http/json-error (vreset! value (json/read-str text))))
+        hours (get @value "hours")]
+    {:initial {:enabled (true? (get @value "enabled"))
+               :hours (if (and (number? hours) (<= 0.25 hours 24)) hours 8.0)}
+     :save (fn [{:keys [enabled hours]}]
+             (when path
+               (when-let [error (write-private! path (json/write-str {"enabled" enabled "hours" hours}))]
+                 (throw (ex-info error {:kind :config-io})))))}))
+
 (defn default-store
   "The store gtt uses, with the process environment for overrides."
   []

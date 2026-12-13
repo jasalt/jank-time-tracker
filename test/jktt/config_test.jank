@@ -18,6 +18,14 @@
 (def kimai {:provider "kimai" :server-url "https://kimai.example" :api-key "token"
             :user-id "1" :workspace-id "default" :workspace-name "Kimai @ kimai.example"})
 
+(deftest daily-target
+  (let [store (config/file-store {:path (str (temp-dir) "/desktop/config.json")})
+        target (config/target-store store)]
+    (is (= {:enabled false :hours 8.0} (:initial target)))
+    ((:save target) {:enabled true :hours 7.5})
+    (is (= {:enabled true :hours 7.5} (:initial (config/target-store store))))
+    (is (= {} ((:load store))))))
+
 (deftest saves-and-loads-privately
   (let [dir (temp-dir)
         store (config/file-store {:path (str dir "/gtt/config.json")})]

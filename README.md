@@ -64,9 +64,14 @@ configuration file (mode `0600`). Use `jktt config` to inspect the effective
 settings with the API key redacted. See [`src/jktt/config.jank`](src/jktt/config.jank)
 for the file location and supported environment overrides.
 
-The desktop **Statistics** page shows hours by local day (Monday–Sunday) and
-expandable client totals. The desktop loads history back through the start of
-the week, including the running timer, while showing only 30 recent entries.
+The desktop **Statistics** page shows hours by local day (Monday–Sunday),
+stacked by client. The colors match the expandable client totals below.
+In **Settings**, enable the optional dashed daily target and adjust its value
+(default 8 hours, 0.25–24 hours). Changes save automatically to a separate
+`config.json.target.json` file beside the provider config. Fixtures keep them
+in memory only.
+
+The desktop loads history back through the start of the week, including the running timer, while showing only 30 recent entries.
 The CLI `jktt status` still calculates “Today” from the 30 most recent entries
 plus the current timer.
 
@@ -92,8 +97,12 @@ navigation previews. The examples use mock text, not the tracker or its data.
 
 ```clojure
 (require 'jktt.tester)
-(jktt.tester/open!)
+(jktt.tester/open!)          ; Navigation
+(jktt.tester/open! :charts)  ; Charts
 ```
+
+The Charts tab compares stacked client hours, hourly grid lines, a daily
+target and week-to-date totals. Choose a sample week to update all four plots.
 
 To try another component, redefine `scratch-view` in `test/jktt/tester.jank`
 and evaluate `(jktt.tester/open!)` again. This rebuilds just the Tester window.

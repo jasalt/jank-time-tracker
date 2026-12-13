@@ -1,0 +1,42 @@
+(ns jktt.chart-tester
+  "Compare weekly plot styles without touching the application or its data."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.ui :as ui]
+            [jktt.chart :as chart]))
+
+(def clients ["Acme" "Northwind" "No client"])
+;; Minutes by day, in legend order. Totals always come from the segments.
+(def weeks [[[210 120 60] [120 120 0] [240 180 60] [0 360 90] [90 0 60] [0 0 0] [0 0 0]]
+            [[30 15 0] [0 0 0] [45 15 30] [0 30 0] [0 0 60] [0 0 0] [0 0 0]]
+            [[300 180 30] [360 225 60] [0 420 60] [190 300 65] [280 105 50] [60 60 0] [0 0 0]]
+            (vec (repeat 7 [0 0 0]))])
+(def styles [[:bars "Daily hours · by client"] [:ticks "Hourly grid"]
+             [:goal "8-hour target"] [:running "Week to date · by client"]])
+
+(defn- refresh! [ids week]
+  (let [segments (mapv (fn [day] (mapv #(* 60000 %) day)) (weeks week))
+        running (vec (reductions #(mapv + %1 %2) segments))
+        totals (last running)]
+    (qt/set! (:legend ids) :text
+             (str (apply str (map-indexed
+                              (fn [i client]
+                                (str "<span style='color:" (chart/color i) "'>■</span> " client " "
+                                     (chart/hours (totals i)) " &nbsp; ")) clients))
+                  "<b>Total " (chart/hours (reduce + totals)) "</b>"))
+    (doseq [[kind _] styles]
+      (chart/display! (ids kind) {:segments (if (= kind :running) running segments)
+                                  :hourly (= kind :ticks) :target (when (= kind :goal) 28800000)}))))
+
+(defn build! [parent]
+  (let [{:keys [ids]} (ui/build
+                       [:QWidget {:layout [:grid {:spacing 12}]}
+                        [:QWidget {:cell [0 0 1 2] :layout :hbox :maximum-height 56}
+                         [:QLabel {:text "Sample week"}]
+                         [:QComboBox {:id :week :object-name "sample-week" :items ["Typical" "Light" "Busy" "Empty"]}]
+                         [:QWidget {:stretch 1}]
+                         [:QLabel {:id :legend :text-format :rich-text}]]
+                        (for [[i [kind title]] (map-indexed vector styles)]
+                          [:QGroupBox {:title title :layout :vbox :cell [(inc (quot i 2)) (mod i 2)]}
+                           [:JkttWeeklyChart {:id kind :minimum-height 185 :minimum-width 340}]])] parent)]
+    (refresh! ids 0)
+    (qt/on! (:week ids) :current-index-changed #(refresh! ids %))))

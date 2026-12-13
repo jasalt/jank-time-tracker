@@ -34,6 +34,7 @@
                 (at "2026-03-31T09:00:00Z") {:offset 7200})]
     (is (= [3600000 7200000 0 0 0 0 0] (mapv :ms (:days report))))
     (is (= [["Acme" 7200000] ["No client" 3600000]] (mapv (juxt :client :ms) (:clients report))))
+    (is (= [[3600000 0] [3600000 3600000]] (mapv :segments (take 2 (:days report)))))
     (is (= 10800000 (:total report)))))
 
 (deftest controls

@@ -8,6 +8,7 @@
             [jktt.curl :as curl]
             [jktt.chrono :as chrono]
             [jktt.domain :as d]
+            [jktt.settings :as settings]
             [jktt.statistics :as statistics]
             [jktt.tracker :as t]
             [jktt.view-model :as vm])
@@ -100,7 +101,7 @@
     (clock! ctx)
     (qt/later! 1000 #(tick! ctx))))
 
-(defn- add-pages! [win tracker-root stats]
+(defn- add-pages! [win tracker-root stats settings-root]
   (let [pages (qt/make :QStackedWidget {:object-name "pages"})
         tab (fn [id text index]
               [:QPushButton {:object-name id :text text :auto-exclusive true
@@ -110,12 +111,15 @@
                [:QWidget {:stretch 1}]
                (tab "show-tracker" "◷  Time Tracker" 0)
                (tab "show-statistics" "▥  Statistics" 1)
+               (tab "show-settings" "⚙  Settings" 2)
                [:QWidget {:stretch 1}]] win)
     (qt/add! win pages {:stretch 1})
     (qt/on! pages :current-changed (fn [index] (when (= index 1) ((:refresh! stats)))))
-    (native/with [stack QStackedWidget pages tracker QWidget tracker-root statistics QWidget (:root stats)]
+    (native/with [stack QStackedWidget pages tracker QWidget tracker-root
+                  statistics QWidget (:root stats) preferences QWidget settings-root]
       (cpp/.addWidget stack tracker)
       (cpp/.addWidget stack statistics)
+      (cpp/.addWidget stack preferences)
       nil)))
 
 (defn- setup! [svc {:keys [title on-ready]}]
@@ -124,9 +128,11 @@
         ctx (t/tracker svc win)
         m (ui/mount! nil #(tracker-view ctx))
         rows (ui/mount! nil #(recent-view ctx))
-        ctx (assoc ctx :stats (statistics/mount! ctx) :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx))))
+        prefs (settings/mount! (:configs svc))
+        ctx (assoc ctx :stats (statistics/mount! ctx (:target-ms prefs))
+                   :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx))))
         queued (atom false)]
-    (add-pages! win (ui/root m) (:stats ctx))
+    (add-pages! win (ui/root m) (:stats ctx) (:root prefs))
     (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)
                   elapsed QLabel (:elapsed (ui/ids m))]
       (cpp/.setWidget area contents)
