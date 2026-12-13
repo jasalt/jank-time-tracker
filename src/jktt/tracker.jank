@@ -61,7 +61,7 @@
   [{:keys [svc state] :as ctx}]
   (when-not (:busy @state)
     (set-busy! ctx "Loading tracker…")
-    (background! ctx #(app/snapshot svc app/default-limit)
+    (background! ctx #(app/desktop-snapshot svc)
                  (fn [snapshot error]
                    (if error
                      (set-error! ctx error)
@@ -77,7 +77,7 @@
     (background! ctx (fn []
                    (let [op-error (failure (operation))
                          snapshot (volatile! nil)
-                         snapshot-error (failure (vreset! snapshot (app/snapshot svc app/default-limit)))]
+                         snapshot-error (failure (vreset! snapshot (app/desktop-snapshot svc)))]
                      {:op-error op-error :snapshot @snapshot :snapshot-error snapshot-error}))
                  (fn [{:keys [op-error snapshot snapshot-error]} error]
                    (when snapshot (apply-snapshot! ctx snapshot))

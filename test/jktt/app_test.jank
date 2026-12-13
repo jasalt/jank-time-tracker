@@ -28,6 +28,16 @@
     (is (= 2 (count (:projects s))))
     (is (= (+ 3600000 1800000 900000) (:today s)) "running counts through now")))
 
+(deftest desktop-history
+  (let [state (fake/state)
+        page (fn [_ _ size n]
+               (if (= n 1) (mapv #(assoc done-late :id (str %)) (range size)) [done-early]))
+        backend (assoc (fake/backend state) :entry-page page)
+        s (app/desktop-snapshot (assoc (svc state) :backends (constantly backend)))]
+    (is (= 30 (count (:entries s))))
+    (is (= 101 (count (:history s))))
+    (is (= "a" (:id (last (:history s)))))))
+
 (deftest not-configured
   (is (= "jktt is not configured; run `jktt configure`"
          (message #(app/snapshot (svc (fake/state) {:api-key "k"}) 30)))))

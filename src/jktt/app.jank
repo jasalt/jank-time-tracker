@@ -86,12 +86,29 @@
 (defn- newest-first [entries]
   (vec (sort-by #(or (:start %) 0) > entries)))
 
+(defn- desktop-entries [b workspace-id user-id monday]
+  ;; Both providers order by start descending. Include the first older page
+  ;; for timers crossing midnight, and deduplicate if a page shifts mid-load.
+  (if-let [page (:entry-page b)]
+    (loop [number 1 seen {}]
+      (let [batch (page workspace-id user-id 100 number)
+            result (into seen (map (juxt :id identity) batch))]
+        (if (and (= 100 (count batch)) (> (count result) (count seen))
+                 (>= (or (:start (last batch)) 0) monday))
+          (recur (inc number) result)
+          (vals result))))
+    ((:recent-entries b) workspace-id user-id 5000)))
+
 (defn snapshot
   "{:running :entries (completed, newest first) :projects :today (ms)}."
   [svc limit]
   (let [[b {:keys [workspace-id user-id]}] (session svc)
         running (wrap "load current timer" ((:current-timer b) workspace-id user-id))
-        entries (wrap "load recent entries" ((:recent-entries b) workspace-id user-id (normalize-limit limit)))
+        entries (wrap "load recent entries"
+                      (if (= limit :desktop)
+                        (desktop-entries b workspace-id user-id
+                                         (first (chrono/week-boundaries (get-in svc [:clock :zone]) (now svc))))
+                        ((:recent-entries b) workspace-id user-id (normalize-limit limit))))
         projects (wrap "load projects" ((:projects b) workspace-id))
         completed (newest-first (remove d/running? entries))]
     {:running running
@@ -99,6 +116,12 @@
      :projects (vec projects)
      :today (d/today-total (cond-> completed running (conj running))
                            (now svc) (get-in svc [:clock :zone]))}))
+
+(defn desktop-snapshot
+  "Keep the recent list short but page back through Monday for statistics."
+  [svc]
+  (let [{:keys [entries] :as full} (snapshot svc :desktop)]
+    (assoc full :history entries :entries (vec (take default-limit entries)))))
 
 (defn entries [svc limit]
   (let [[b {:keys [workspace-id user-id]}] (session svc)]

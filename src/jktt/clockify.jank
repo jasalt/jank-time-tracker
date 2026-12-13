@@ -47,7 +47,10 @@
   [{:keys [api-key transport base-url] :or {base-url default-base-url}}]
   (let [c {:api-key api-key :transport transport}
         get* #(request c "GET" % nil)
-        entries #(mapv map-entry (j/objects "Clockify" %))]
+        entries #(mapv map-entry (j/objects "Clockify" %))
+        page (fn [workspace-id user-id limit number]
+               (entries (get* (str (http/url base-url "/workspaces/{}/user/{}/time-entries" workspace-id user-id)
+                                   "?page-size=" limit (when number (str "&page=" number))))))]
     {:current-user
      (fn []
        (let [m (j/object "Clockify" (get* (http/url base-url "/user")))]
@@ -78,10 +81,8 @@
                                                         workspace-id project-id)
                                               "?is-active=true&page-size=100")))))
 
-     :recent-entries
-     (fn [workspace-id user-id limit]
-       (entries (get* (str (http/url base-url "/workspaces/{}/user/{}/time-entries" workspace-id user-id)
-                           "?page-size=" limit))))
+     :entry-page page
+     :recent-entries #(page %1 %2 %3 nil)
 
      :entry
      (fn [workspace-id entry-id]

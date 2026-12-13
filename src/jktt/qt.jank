@@ -8,6 +8,7 @@
             [jktt.curl :as curl]
             [jktt.chrono :as chrono]
             [jktt.domain :as d]
+            [jktt.statistics :as statistics]
             [jktt.tracker :as t]
             [jktt.view-model :as vm])
   (:include "cstdlib" "cljn_qt/typed.hpp" "QFont"))
@@ -72,13 +73,14 @@
        [:QLabel {:text (if (and busy (not loaded)) "Loading…" "No recent entries.")}])
      [:QWidget {:stretch 1}]]))
 
-(defn- clock! [{:keys [svc state mount]}]
-  (let [{:keys [entries running]} (:snapshot @state)
+(defn- clock! [{:keys [svc state mount stats]}]
+  (when (qt/get (:root stats) :visible) ((:refresh! stats)))
+  (let [{:keys [entries history running]} (:snapshot @state)
         now ((get-in svc [:clock :now])) zone (get-in svc [:clock :zone])
         ids (ui/ids mount)]
     (qt/set! (:elapsed ids) :text (chrono/format-clock (if running (d/elapsed running now) 0)))
     (qt/set! (:today ids) :text (str "Today: " (chrono/format-clock
-                                                (d/today-total (cond-> entries running (conj running)) now zone))))))
+                                                (d/today-total (cond-> (or history entries) running (conj running)) now zone))))))
 
 (defn- rows-input
   "What recent-view reads, so typing in the form leaves the rows alone."
@@ -98,9 +100,8 @@
     (clock! ctx)
     (qt/later! 1000 #(tick! ctx))))
 
-(defn- add-pages! [win tracker-root]
+(defn- add-pages! [win tracker-root stats]
   (let [pages (qt/make :QStackedWidget {:object-name "pages"})
-        stats (qt/make :QLabel {:text "Statistics coming soon." :alignment #{:align-center}})
         tab (fn [id text index]
               [:QPushButton {:object-name id :text text :auto-exclusive true
                              :checkable true :checked (zero? index)
@@ -111,7 +112,8 @@
                (tab "show-statistics" "▥  Statistics" 1)
                [:QWidget {:stretch 1}]] win)
     (qt/add! win pages {:stretch 1})
-    (native/with [stack QStackedWidget pages tracker QWidget tracker-root statistics QWidget stats]
+    (qt/on! pages :current-changed (fn [index] (when (= index 1) ((:refresh! stats)))))
+    (native/with [stack QStackedWidget pages tracker QWidget tracker-root statistics QWidget (:root stats)]
       (cpp/.addWidget stack tracker)
       (cpp/.addWidget stack statistics)
       nil)))
@@ -122,9 +124,9 @@
         ctx (t/tracker svc win)
         m (ui/mount! nil #(tracker-view ctx))
         rows (ui/mount! nil #(recent-view ctx))
-        ctx (assoc ctx :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx))))
+        ctx (assoc ctx :stats (statistics/mount! ctx) :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx))))
         queued (atom false)]
-    (add-pages! win (ui/root m))
+    (add-pages! win (ui/root m) (:stats ctx))
     (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)
                   elapsed QLabel (:elapsed (ui/ids m))]
       (cpp/.setWidget area contents)

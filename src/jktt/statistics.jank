@@ -1,0 +1,73 @@
+(ns jktt.statistics
+  "Weekly chart and expandable client breakdown."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.ui :as ui]
+            [cljn-qt.native :as native]
+            [jktt.chrono :as chrono]
+            [jktt.view-model :as vm])
+  (:include "cljn_qt/typed.hpp"))
+
+(def weekdays ["Mon" "Tue" "Wed" "Thu" "Fri" "Sat" "Sun"])
+
+(defn- chart [{:keys [total days]}]
+  (let [peak (reduce max 1 (map :ms days))]
+    [:QGroupBox {:title "This week" :layout :vbox}
+     [:QLabel {:object-name "week-total" :alignment #{:align-center}
+               :text (str "Total   " (chrono/format-clock total))}]
+     [:QWidget {:layout :hbox :stretch 1}
+      (for [[i {:keys [date ms]}] (map-indexed vector days)]
+        [:QWidget {:layout [:vbox {:margins 0}] :stretch 1}
+         [:QLabel {:text (chrono/format-clock ms) :alignment #{:align-center}}]
+         [:QWidget {:layout [:hbox {:margins 0}] :stretch 1}
+          [:QWidget {:stretch 1}]
+          [:QProgressBar {:orientation :vertical :text-visible false :minimum-width 32
+                          :value (quot (* 100 ms) peak)}]
+          [:QWidget {:stretch 1}]]
+         [:QLabel {:text (str (weekdays i) "  " date) :alignment #{:align-center}}]])]]))
+
+(defn- breakdown [clients expanded toggle! zone]
+  [:QWidget {:layout :vbox}
+   (if (seq clients)
+     (for [{:keys [client ms items]} clients]
+       (let [open? (contains? expanded client)]
+         [:QWidget {:key client :layout [:vbox {:margins 0}]}
+          [:QWidget {:layout [:hbox {:margins 0}]}
+           [:QPushButton {:text (if open? "▾" "▸") :maximum-width 32 :accessible-name client
+                          :object-name (str "expand-" client)
+                          :on {:clicked #(toggle! client)}}]
+           [:QLabel {:text client :text-format :plain-text :stretch 1}]
+           [:QLabel {:text (chrono/format-clock ms)}]]
+          (when open?
+            [:QWidget {:object-name (str "details-" client) :layout [:vbox {:margins [38 2 0 2]}]}
+             (for [{:keys [from project title ms]} items]
+               [:QWidget {:layout [:hbox {:margins 0}]}
+                [:QLabel {:text (subs (chrono/format-minutes zone from) 5)}]
+                [:QLabel {:text (str project "  ·  " title) :text-format :plain-text
+                          :word-wrap true :stretch 1}]
+                [:QLabel {:text (chrono/format-clock ms)}]])])]))
+     [:QLabel {:text "No time tracked this week." :alignment #{:align-center}}])
+   [:QWidget {:stretch 1}]])
+
+(defn mount! [{:keys [svc state]}]
+  (let [{:keys [zone now]} (:clock svc)
+        report (atom (vm/weekly-stats (:snapshot @state) (now) zone))
+        expanded (atom #{})
+        toggle! (fn [client]
+                  (swap! expanded (fn [s] (if (s client) (disj s client) (conj s client)))))
+        header (ui/mount! nil #(chart @report))
+        rows (ui/mount! nil #(breakdown (:clients @report) @expanded toggle! zone)
+                        {:watch [expanded]})
+        {:keys [root ids]} (ui/build [:QWidget {:layout [:vbox {:margins 0}]}
+                                     [:QWidget {:id :top :layout [:vbox {:margins 0}] :stretch 1}]
+                                     [:QGroupBox {:title "By client" :layout :vbox :stretch 1}
+                                      [:QScrollArea {:id :area :widget-resizable true}]]])]
+    (qt/add! (:top ids) (ui/root header))
+    (native/with [area QScrollArea (:area ids) contents QWidget (ui/root rows)]
+      (cpp/.setWidget area contents) nil)
+    {:root root
+     :refresh! (fn []
+                 (let [next (vm/weekly-stats (:snapshot @state) (now) zone)]
+                   (when (not= next @report)
+                     (reset! report next)
+                     (ui/render! header)
+                     (ui/render! rows))))}))

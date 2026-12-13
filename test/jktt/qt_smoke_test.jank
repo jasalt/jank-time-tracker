@@ -51,7 +51,7 @@
 (defn -main [& _]
   (let [state (fake/state [early late])
         svc (app/service (fn [_] (fake/backend state)) (config/memory-store fake/config)
-                         :clock (fake/clock chrono/now-ms))]
+                         :clock (fake/clock (at "2026-01-02T10:00:00Z")))]
     (println "tracker")
     (tracker/run-tracker
      svc :auto-quit-ms 60000
@@ -74,6 +74,10 @@
           (check "statistics selected" [false true 1]
                  [(a/checked? "show-tracker") (a/checked? "show-statistics")
                   (qt/get (qt/find (:owner @tracker/current) "pages") :current-index)]))
+        (fn [] (check "weekly total" "Total   01:30:00" (a/text "week-total"))
+          (a/click! "expand-Acme"))
+        (wait "client details" (fn [] (a/exists? "details-Acme")))
+        (fn [] (a/screenshot! "target/screenshots/statistics.png"))
         (fn [] (a/click! "show-tracker")
           (check "tracker retains draft" [true false 0 "GUI work"]
                  [(a/checked? "show-tracker") (a/checked? "show-statistics")

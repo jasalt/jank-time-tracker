@@ -54,6 +54,27 @@
   (str (if (:start entry) (chrono/format-friendly zone (:start entry)) "")
        " · " (chrono/format-clock (d/elapsed entry now))))
 
+(defn weekly-stats [{:keys [entries history projects running]} now zone]
+  (let [bounds (chrono/week-boundaries zone now)
+        project-map (into {} (map (juxt :id identity) projects))
+        rows (for [{:keys [start end project-id] :as e} (cond-> (or history entries) running (conj running))
+                   :when start
+                   :let [from (max start (first bounds)) to (min now (or end now))]
+                   :when (< from to)
+                   :let [project (project-map project-id) client (:client-name project)]]
+               {:from from :to to :ms (- to from)
+                :client (if (str/blank? client) "No client" client)
+                :project (or (:name project) (entry-context [] e)) :title (entry-title e)})
+        total (fn [items] (reduce + 0 (map :ms items)))]
+    {:total (total rows)
+     :days (mapv (fn [i]
+                   (let [a (bounds i) b (bounds (inc i))]
+                     {:date (subs (chrono/format-minutes zone a) 5 10)
+                      :ms (reduce + 0 (map #(max 0 (- (min b (:to %)) (max a (:from %)))) rows))}))
+                 (range 7))
+     :clients (mapv (fn [[client items]] {:client client :ms (total items) :items items})
+                    (sort-by first (group-by :client rows)))}))
+
 (defn controls
   "What the view enables. While busy everything is off; saving needs a running
   timer and a task needs a selected project."

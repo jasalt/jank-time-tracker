@@ -70,7 +70,11 @@
                       (throw (ex-info (str "Kimai API returned status " (http/detail response))
                                       {:kind :api-status :status (:status response)})))
                     (http/read-json "Kimai" (:body response))))
-        get* #(request "GET" % nil)]
+        get* #(request "GET" % nil)
+        page (fn [_workspace-id _user-id limit number]
+               (mapv map-timesheet
+                     (j/objects "Kimai" (get* (str "/timesheets?order=DESC&orderBy=begin&page=" number
+                                                   "&size=" (max 1 (min 500 limit)))))))]
     {:current-user
      (fn []
        (let [m (j/object "Kimai" (get* "/users/me"))
@@ -111,11 +115,8 @@
              (j/objects "Kimai" (get* (str "/activities?order=ASC&orderBy=name&project="
                                            (http/escape project-id) "&visible=1")))))
 
-     :recent-entries
-     (fn [_workspace-id _user-id limit]
-       (mapv map-timesheet
-             (j/objects "Kimai" (get* (str "/timesheets?order=DESC&orderBy=begin&page=1&size="
-                                           (max 1 (min 500 limit)))))))
+     :entry-page page
+     :recent-entries #(page %1 %2 %3 1)
 
      :entry
      (fn [_workspace-id entry-id]

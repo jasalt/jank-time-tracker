@@ -64,9 +64,11 @@ configuration file (mode `0600`). Use `jktt config` to inspect the effective
 settings with the API key redacted. See [`src/jktt/config.jank`](src/jktt/config.jank)
 for the file location and supported environment overrides.
 
-**Known limitation:** In both `jktt status` and the desktop tracker, “Today”
-uses the 30 most recent entries plus the current timer. If more entries overlap
-this local day, the displayed total omits the older ones.
+The desktop **Statistics** page shows hours by local day (Monday–Sunday) and
+expandable client totals. The desktop loads history back through the start of
+the week, including the running timer, while showing only 30 recent entries.
+The CLI `jktt status` still calculates “Today” from the 30 most recent entries
+plus the current timer.
 
 ## Interactive GUI development
 
