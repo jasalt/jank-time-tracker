@@ -133,7 +133,7 @@ jktt.clockify, jktt.kimai, jktt.config, jktt.curl ──→ jktt.domain, jktt.ht
 | `src/jktt/config.jank` | Configuration file and environment overrides |
 | `src/jktt/cli.jank` | The `jktt` commands |
 | `src/jktt/view_model.jank` | Toolkit-independent view rules: option labels, entry text, enablement, status lines |
-| `src/jktt/qt.jank` | The cljn-qt window, native combo/scroll integration and a clock tick independent of row rendering |
+| `src/jktt/qt.jank` | The cljn-qt window, native scroll integration, combos filled through `:items` and a clock tick independent of row rendering |
 | `src/jktt/tracker.jank` | Desktop controller. `cljn-qt.task` delivers provider results on the GUI thread; loads/mutations are serialized and a latest-task slot suppresses obsolete lookups |
 
 ## Testing

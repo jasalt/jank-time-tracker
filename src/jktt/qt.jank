@@ -20,7 +20,10 @@
 (defn tracker-view [{:keys [state] :as ctx}]
   (let [{:keys [form busy snapshot status tasks]} @state
         running (some? (:running snapshot))
-        c (vm/controls running busy (boolean (seq (:project-id form))))]
+        c (vm/controls running busy (boolean (seq (:project-id form))))
+        projects (vm/project-options (:projects snapshot))
+        task-opts (vm/task-options (:items tasks) (:task-id form))
+        loading (:loading tasks)]
     [:QWidget {:layout [:vbox {:spacing 8 :margins 12}]}
      [:QGroupBox {:title "Tracker" :layout :vbox}
       [:QLabel {:text "What are you working on?"}]
@@ -29,11 +32,15 @@
                                                       :return-pressed #(t/toggle! ctx)}}]
       [:QWidget {:layout :hbox}
        [:QLabel {:text "Project"}]
-       [:QComboBox {:id :project :object-name "project" :stretch 1 :enabled (:inputs-enabled c)
+       [:QComboBox {:object-name "project" :stretch 1 :enabled (:inputs-enabled c)
+                    :items (mapv :label projects)
+                    :current-index (vm/index-of projects (:project-id form))
                     :on {:activated #(t/project-selected! ctx %)}}]
        [:QLabel {:text "Task / activity"}]
-       [:QComboBox {:id :task :object-name "task" :stretch 1
-                    :enabled (and (not (:loading tasks)) (:task-enabled c))
+       [:QComboBox {:object-name "task" :stretch 1
+                    :enabled (and (not loading) (:task-enabled c))
+                    :items (if loading [vm/loading-tasks] (mapv :label task-opts))
+                    :current-index (if loading 0 (vm/index-of task-opts (:task-id form)))
                     :on {:activated #(t/task-selected! ctx %)}}]]
       [:QCheckBox {:object-name "billable" :text "Billable" :checked (boolean (:billable form))
                    :enabled (:inputs-enabled c) :on {"clicked(bool)" #(t/set-billable! ctx %)}}]
@@ -65,14 +72,6 @@
        [:QLabel {:text (if (and busy (not loaded)) "Loading…" "No recent entries.")}])
      [:QWidget {:stretch 1}]]))
 
-(defn- sync-combo! [id items selected]
-  (when-not (= items (qt/state id :items))
-    (native/with [combo QComboBox id]
-      (cpp/.clear combo)
-      (doseq [label items] (cpp/.addItem combo (str label))))
-    (qt/assoc-state! id :items items))
-  (qt/set-quiet! id :current-index selected))
-
 (defn- clock! [{:keys [svc state mount]}]
   (let [{:keys [entries running]} (:snapshot @state)
         now ((get-in svc [:clock :now])) zone (get-in svc [:clock :zone])
@@ -92,13 +91,6 @@
     (when (not= input @rows-shown)
       (ui/render! rows)
       (reset! rows-shown input)))
-  (let [{:keys [snapshot tasks form]} @state
-        ids (ui/ids mount)
-        projects (vm/project-options (:projects snapshot))
-        options (vm/task-options (:items tasks) (:task-id form))]
-    (sync-combo! (:project ids) (mapv :label projects) (vm/index-of projects (:project-id form)))
-    (sync-combo! (:task ids) (if (:loading tasks) [vm/loading-tasks] (mapv :label options))
-                 (if (:loading tasks) 0 (vm/index-of options (:task-id form)))))
   (clock! ctx))
 
 (defn- tick! [ctx]
