@@ -1,8 +1,8 @@
 (ns jktt.qt
   "Qt Widgets frontend. The controller owns data; Qt handles stay in this namespace."
-  (:require [jank-qt.core :as qt]
-            [jank-qt.native :as native]
-            [jank-qt.ui :as ui]
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.native :as native]
+            [cljn-qt.ui :as ui]
             [jktt.app :as app]
             [jktt.config :as config]
             [jktt.curl :as curl]
@@ -10,7 +10,7 @@
             [jktt.domain :as d]
             [jktt.tracker :as t]
             [jktt.view-model :as vm])
-  (:include "cstdlib" "jank_qt/typed.hpp"))
+  (:include "cstdlib" "cljn_qt/typed.hpp"))
 
 (defonce current (atom nil))
 

@@ -1,9 +1,9 @@
 (ns jktt.automation
   "Drive tracker widgets on the GUI thread, not controller functions."
   (:require [jktt.qt :as tracker]
-            [jank-qt.core :as qt]
-            [jank-qt.native :as n])
-  (:include "jank_qt/typed.hpp" "QPixmap"))
+            [cljn-qt.core :as qt]
+            [cljn-qt.native :as n])
+  (:include "cljn_qt/typed.hpp" "QPixmap"))
 
 (defn- widget [name] (qt/find (:owner @tracker/current) name))
 (defn exists? [name] (some? (widget name)))

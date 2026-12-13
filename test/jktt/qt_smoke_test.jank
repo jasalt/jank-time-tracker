@@ -4,8 +4,8 @@
   QT_QPA_PLATFORM=offscreen. Build and run with ./run-smoke."
   (:require [clojure.string :as str]
             [jktt.automation :as a]
-            [jank-qt.core :as qt]
-            [jank-qt.ui :as ui]
+            [cljn-qt.core :as qt]
+            [cljn-qt.ui :as ui]
             [jktt.app :as app]
             [jktt.chrono :as chrono]
             [jktt.config :as config]

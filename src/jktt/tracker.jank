@@ -1,6 +1,6 @@
 (ns jktt.tracker
   "Desktop controller. All state changes happen on the GUI thread; providers run in tasks."
-  (:require [jank-qt.task :as task]
+  (:require [cljn-qt.task :as task]
             [jktt.app :as app]
             [jktt.view-model :as vm]))
 

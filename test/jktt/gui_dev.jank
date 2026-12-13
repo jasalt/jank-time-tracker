@@ -1,7 +1,7 @@
 (ns jktt.gui-dev
   "Interactive Qt tracker with disposable fixture data and a local nREPL."
   (:require [jank.nrepl.server.core :as repl]
-            [jank-qt.core :as qt-core]
+            [cljn-qt.core :as qt-core]
             [jktt.app :as app]
             [jktt.chrono :as chrono]
             [jktt.config :as config]
