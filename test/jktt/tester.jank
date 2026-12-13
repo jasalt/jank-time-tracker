@@ -1,0 +1,94 @@
+(ns jktt.tester
+  "Opt-in component playground for the gui-dev REPL. No tracker state."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.native :as n]
+            [cljn-qt.ui :as ui])
+  (:include "cljn_qt/typed.hpp" "QMenuBar" "QMenu" "QAction" "QFont"))
+
+(defonce window (atom nil))
+(def pages ["Time Tracker" "Statistics"])
+(def samples ["Time Tracker   ·   00:25:14" "Statistics   ·   Today  3h 42m"])
+
+(defn- tabs! [parent]
+  (let [id (qt/make :QTabWidget {} parent)]
+    (doseq [i [0 1]]
+      (n/with [tabs QTabWidget id
+               page QWidget (qt/make :QLabel {:text (samples i) :alignment #{:align-center}} parent)]
+        (cpp/.addTab tabs page (pages i)) nil))))
+
+(defn- buttons! [parent kind select!]
+  (let [center? (= kind :switcher)
+        tool? (= kind :toolbar)
+        line? (= kind :underline)
+        row (:root (ui/build [:QWidget {:layout [:hbox {:margins 0 :spacing (if tool? 5 0)}]}] parent))]
+    (when center? (ui/build [:QWidget {:stretch 1}] row))
+    (doseq [i [0 1]]
+      (let [text (str (when (or tool? center?) (["◷  " "▥  "] i)) (pages i))
+            id (qt/make (if tool? :QToolButton :QPushButton)
+                        (cond-> {:text text :auto-exclusive true :checkable true}
+                          tool? (assoc :auto-raise true)
+                          line? (assoc :flat true)) row)]
+        (when line?
+          (qt/on! id :toggled
+                  (fn [active]
+                    (n/with [w QWidget id]
+                      (let [font (cpp/QFont (cpp/.font w))]
+                        (cpp/.setUnderline font (cpp/cast cpp/bool active))
+                        (cpp/.setFont w font)) nil))))
+        (qt/set! id :checked (zero? i))
+        (qt/on! id :clicked #(select! i))))
+    (when (or center? tool?) (ui/build [:QWidget {:stretch 1}] row))))
+
+(defn- menu! [parent select!]
+  (let [host (qt/make :QMainWindow {} parent)]
+    (n/with [w QMainWindow host]
+      (let [bar (cpp/.menuBar w)
+            menu (cpp/.addMenu bar (cpp/jqt.conv.to_qstring (str "View")))
+            actions [(cpp/jqt.id_of (cpp/.addAction menu (cpp/jqt.conv.to_qstring (pages 0))))
+                     (cpp/jqt.id_of (cpp/.addAction menu (cpp/jqt.conv.to_qstring (pages 1))))]]
+        (cpp/.setNativeMenuBar bar (cpp/bool false))
+        (doseq [i [0 1]] (qt/on! (actions i) "triggered()" #(select! i)))
+        (cpp/.setFixedHeight w (cpp/.height (cpp/.sizeHint bar))) nil))))
+
+(defn- preview! [parent kind]
+  (let [label (qt/make :QLabel {:text (first samples) :alignment #{:align-center}} parent)
+        select! (fn [i] (qt/set! label :text (samples i)))]
+    (case kind
+      :menu (menu! parent select!)
+      :sidebar (ui/build [:QListWidget {:items pages :current-row 0 :maximum-width 145
+                                        :on {:current-row-changed select!}}] parent)
+      (buttons! parent kind select!))
+    (qt/add! parent label {:stretch 1})))
+
+(defn scratch-view []
+  [:QLineEdit {:placeholder-text "Try a component here…"}])
+
+(def demos [[:tabs "Traditional tabs"] [:segments "Segmented buttons"]
+            [:underline "Underlined navigation"] [:toolbar "Toolbar"]
+            [:sidebar "Sidebar"] [:switcher "Centered switcher"]
+            [:menu "Menu navigation"] [:scratch "Playground"]])
+
+(defn close! []
+  (qt/gui (fn [] (when-let [id @window]
+                   (when (qt/alive? id) (qt/destroy! id))
+                   (reset! window nil)))))
+
+(defn open! []
+  (qt/gui
+    (fn []
+      (let [{:keys [root ids]}
+            (ui/build [:QWidget {:window-title "Tester" :size {:width 900 :height 650}
+                                 :layout [:grid {:spacing 12 :margins 16}]}
+                       (for [[i [kind title]] (map-indexed vector demos)]
+                         [:QGroupBox {:id kind :title title :cell [(quot i 2) (mod i 2)]
+                                      :layout (if (= kind :sidebar) :hbox :vbox)}])])]
+        (try
+          (doseq [[kind _] demos]
+            (case kind
+              :tabs (tabs! (ids kind))
+              :scratch (ui/build (scratch-view) (ids kind))
+              (preview! (ids kind) kind)))
+          (qt/show! root)
+          (close!)
+          (reset! window root)
+          (catch cpp/jank.runtime.object_ref e (qt/destroy! root) (throw e)))))))

@@ -83,6 +83,20 @@ To edit the layout live, redefine `jktt.qt/tracker-view` or `jktt.qt/recent-view
 redefine the action in `src/jktt/tracker.jank`. Refresh reloads provider data, not code.
 Handler errors appear in the status line and `@jktt.gui-dev/last-error`.
 
+### Tester component playground
+
+In the running `gui-dev` nREPL, open a separate window with seven interactive
+navigation previews. The examples use mock text, not the tracker or its data.
+
+```clojure
+(require 'jktt.tester)
+(jktt.tester/open!)
+```
+
+To try another component, redefine `scratch-view` in `test/jktt/tester.jank`
+and evaluate `(jktt.tester/open!)` again. This rebuilds just the Tester window.
+Use `(jktt.tester/close!)` to dispose of it.
+
 ### REPL connection from Lima VM host
 
 From the **host**, open a Wayland-forwarded shell:
