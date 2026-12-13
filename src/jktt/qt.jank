@@ -24,7 +24,7 @@
         projects (vm/project-options (:projects snapshot))
         task-opts (vm/task-options (:items tasks) (:task-id form))
         loading (:loading tasks)]
-    [:QWidget {:layout [:vbox {:spacing 8 :margins 12}]}
+    [:QWidget {:layout [:vbox {:spacing 0 :margins 0}]}
      [:QGroupBox {:title "Tracker" :layout :vbox}
       [:QLabel {:text "What are you working on?"}]
       [:QLineEdit {:object-name "description" :text (or (:description form) "")
