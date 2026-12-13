@@ -10,7 +10,7 @@
             [jktt.domain :as d]
             [jktt.tracker :as t]
             [jktt.view-model :as vm])
-  (:include "cstdlib" "cljn_qt/typed.hpp"))
+  (:include "cstdlib" "cljn_qt/typed.hpp" "QFont"))
 
 (defonce current (atom nil))
 
@@ -45,7 +45,7 @@
       [:QCheckBox {:object-name "billable" :text "Billable" :checked (boolean (:billable form))
                    :enabled (:inputs-enabled c) :on {"clicked(bool)" #(t/set-billable! ctx %)}}]
       [:QWidget {:layout :hbox}
-       [:QLabel {:id :elapsed :object-name "elapsed" :style-sheet "font-size: 30px; font-weight: bold;"}]
+       [:QLabel {:id :elapsed :object-name "elapsed"}]
        (button "start-stop" (if running "Stop" "Start") (:primary-enabled c) #(t/toggle! ctx))
        (button "save" "Save changes" (:save-enabled c) #(t/save! ctx))]]
      [:QWidget {:layout :hbox} [:QLabel {:text "Recent entries" :stretch 1}]
@@ -106,8 +106,15 @@
         rows (ui/mount! nil #(recent-view ctx))
         ctx (assoc ctx :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx))))
         queued (atom false)]
-    (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)]
-      (cpp/.setWidget area contents) nil)
+    (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)
+                  elapsed QLabel (:elapsed (ui/ids m))]
+      (cpp/.setWidget area contents)
+      ;; Set only the font so the ticker keeps inheriting the system palette.
+      (let [font (cpp/QFont (cpp/.font elapsed))]
+        (cpp/.setPixelSize font (cpp/int 30))
+        (cpp/.setBold font (cpp/bool true))
+        (cpp/.setFont elapsed font))
+      nil)
     (reset! current ctx)
     (add-watch (:state ctx) ::render
                (fn [_ _ old new]
