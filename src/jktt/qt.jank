@@ -98,14 +98,33 @@
     (clock! ctx)
     (qt/later! 1000 #(tick! ctx))))
 
+(defn- add-pages! [win tracker-root]
+  (let [pages (qt/make :QStackedWidget {:object-name "pages"})
+        stats (qt/make :QLabel {:text "Statistics coming soon." :alignment #{:align-center}})
+        tab (fn [id text index]
+              [:QPushButton {:object-name id :text text :auto-exclusive true
+                             :checkable true :checked (zero? index)
+                             :on {:clicked #(qt/set! pages :current-index index)}}])]
+    (ui/build [:QWidget {:layout [:hbox {:margins 0 :spacing 0}]}
+               [:QWidget {:stretch 1}]
+               (tab "show-tracker" "◷  Time Tracker" 0)
+               (tab "show-statistics" "▥  Statistics" 1)
+               [:QWidget {:stretch 1}]] win)
+    (qt/add! win pages {:stretch 1})
+    (native/with [stack QStackedWidget pages tracker QWidget tracker-root statistics QWidget stats]
+      (cpp/.addWidget stack tracker)
+      (cpp/.addWidget stack statistics)
+      nil)))
+
 (defn- setup! [svc {:keys [title on-ready]}]
   (let [win (qt/make :QWidget {:window-title (or title "Jank Time Tracker") :layout :vbox
-                                :size {:width 850 :height 720}})
+                               :size {:width 850 :height 720}})
         ctx (t/tracker svc win)
-        m (ui/mount! win #(tracker-view ctx))
+        m (ui/mount! nil #(tracker-view ctx))
         rows (ui/mount! nil #(recent-view ctx))
         ctx (assoc ctx :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx))))
         queued (atom false)]
+    (add-pages! win (ui/root m))
     (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)
                   elapsed QLabel (:elapsed (ui/ids m))]
       (cpp/.setWidget area contents)

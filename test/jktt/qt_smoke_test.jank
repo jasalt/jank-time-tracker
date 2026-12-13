@@ -70,6 +70,15 @@
                       [(a/text "project") (a/text "task") (:tasks @(:state @tracker/current))]))
         (fn [] (reset! rows-before (ui/stats (:rows @tracker/current))))
         (fn [] (a/type! "description" "GUI work"))
+        (fn [] (a/click! "show-statistics")
+          (check "statistics selected" [false true 1]
+                 [(a/checked? "show-tracker") (a/checked? "show-statistics")
+                  (qt/get (qt/find (:owner @tracker/current) "pages") :current-index)]))
+        (fn [] (a/click! "show-tracker")
+          (check "tracker retains draft" [true false 0 "GUI work"]
+                 [(a/checked? "show-tracker") (a/checked? "show-statistics")
+                  (qt/get (qt/find (:owner @tracker/current) "pages") :current-index)
+                  (a/text "description")]))
         (fn [] (check "typing leaves the entry rows alone" (:renders @rows-before)
                       (:renders (ui/stats (:rows @tracker/current)))))
         (fn [] (a/choose! "project" 1))
