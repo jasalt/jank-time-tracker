@@ -25,7 +25,7 @@
         task-opts (vm/task-options (:items tasks) (:task-id form))
         loading (:loading tasks)]
     [:QWidget {:layout [:vbox {:spacing 0 :margins 0}]}
-     [:QGroupBox {:title "Tracker" :layout :vbox}
+     [:QGroupBox {:layout :vbox}
       [:QLabel {:text "What are you working on?"}]
       [:QLineEdit {:object-name "description" :text (or (:description form) "")
                    :enabled (:inputs-enabled c) :on {:text-edited #(t/describe! ctx %)
