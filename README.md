@@ -6,7 +6,7 @@ and use the same configuration.
 
 - `jktt`: the command-line client for managing timers and querying entries, projects and tasks.
 - `jktt-qt`: the desktop tracker, a Qt Widgets window built with
-  the **jank-qt** kernel and its declarative `ui` layer.
+  the **[cljn-qt](https://github.com/jasalt/cljn-qt)** kernel and its declarative `ui` layer.
   It has the tracker form (description, project, task/activity, billable),
   the elapsed clock, Start/Stop and Save changes, recent entries with Continue
   and Delete, the Today total, Refresh, and a status line.
@@ -15,10 +15,10 @@ and use the same configuration.
 
 ## Requirements
 
-- For the desktop targets, a sibling `../jank-qt` checkout (or set `JANK_QT=/path/to/jank-qt`).
+- For the desktop targets, a sibling `../cljn-qt` checkout (or set `CLJN_QT=/path/to/cljn-qt`).
 - Either **[devenv](https://devenv.sh)** (recommended) or a manual setup.
-  - devenv: a [jank](https://github.com/jank-lang/jank) checkout next to this
-    one (`../jank`). Run `devenv shell` (or `devenv shell -- ./build.sh`): it
+  - devenv: a [ClojureNative](https://github.com/clojurenative/clojurenative)
+    (formerly jank) checkout next to this one (`../clojurenative`). Run `devenv shell` (or `devenv shell -- ./build.sh`): it
     provides jank, Qt 6, libcurl and python3 from one pinned nixpkgs, so
     nothing else is installed or patched. The first run builds jank.
   - Manual: jank with working AOT (`jank check-health`), libcurl and Qt 6
@@ -79,7 +79,7 @@ From this directory, `brepl -e '(keys (:entries @jktt.gui-dev/state))'`
 inspects the fixture over localhost nREPL (`.nrepl-port`). To restore the sample
 data, run `brepl -e '(jktt.gui-dev/reset-fixtures!)'` and click **Refresh**.
 To edit the layout live, redefine `jktt.qt/tracker-view` or `jktt.qt/recent-view`, then run
-`(jank-qt.core/gui #(jktt.qt/render! @jktt.qt/current))`. For controller behavior,
+`(cljn-qt.core/gui #(jktt.qt/render! @jktt.qt/current))`. For controller behavior,
 redefine the action in `src/jktt/tracker.jank`. Refresh reloads provider data, not code.
 Handler errors appear in the status line and `@jktt.gui-dev/last-error`.
 
@@ -133,8 +133,8 @@ jktt.clockify, jktt.kimai, jktt.config, jktt.curl ──→ jktt.domain, jktt.ht
 | `src/jktt/config.jank` | Configuration file and environment overrides |
 | `src/jktt/cli.jank` | The `jktt` commands |
 | `src/jktt/view_model.jank` | Toolkit-independent view rules: option labels, entry text, enablement, status lines |
-| `src/jktt/qt.jank` | The jank-qt window, native combo/scroll integration and a clock tick independent of row rendering |
-| `src/jktt/tracker.jank` | Desktop controller. `jank-qt.task` delivers provider results on the GUI thread; loads/mutations are serialized and a latest-task slot suppresses obsolete lookups |
+| `src/jktt/qt.jank` | The cljn-qt window, native combo/scroll integration and a clock tick independent of row rendering |
+| `src/jktt/tracker.jank` | Desktop controller. `cljn-qt.task` delivers provider results on the GUI thread; loads/mutations are serialized and a latest-task slot suppresses obsolete lookups |
 
 ## Testing
 
