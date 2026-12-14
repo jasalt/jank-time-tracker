@@ -4,7 +4,7 @@
             [jktt.view-model :as vm]))
 
 (defn- range [id]
-  (first (filter #(= id (:id %)) vm/ranges)))
+  (vm/resolve-range {:preset id} [2026 3 31]))
 
 (deftest daily-rows
   (let [midnight (chrono/parse-timestamp "2026-01-02T00:00:00Z")
@@ -120,7 +120,26 @@
       (is (= 14400000 (:total this-month)))
       (is (= 28 (count (:days last-month))))
       (is (= 0 (:total last-month))))
-    (is (= ["This week" "Last week" "This month" "Last month"] (mapv :label vm/ranges)))))
+    (let [custom (vm/period-stats snapshot now zone (vm/resolve-range {:from [2026 3 30] :to [2026 3 31]} nil))
+          year (stats :this-year)]
+      (is (= [3600000 7200000] (mapv :ms (:days custom))) "custom dates are inclusive")
+      (is (= ["Jan" "Feb" "Mar" "Apr"] (mapv :short (take 4 (:days year)))) "long ranges use months")
+      (is (= [12 14400000] [(count (:days year)) (:total year)])))))
+
+(deftest range-presets
+  (let [today [2026 1 2] ; Friday
+        dates #(vec (vm/preset-dates % today))]
+    (is (= ["Today" "Yesterday" "This week" "Last week" "Past two weeks" "This month"
+            "Last month" "This year" "Last year"] (mapv :label vm/range-presets)))
+    (is (= [[[2026 1 2] [2026 1 2]] [[2026 1 1] [2026 1 1]]
+            [[2025 12 29] [2026 1 4]] [[2025 12 22] [2025 12 28]]
+            [[2025 12 20] [2026 1 2]] [[2026 1 1] [2026 1 31]]
+            [[2025 12 1] [2025 12 31]] [[2026 1 1] [2026 12 31]] [[2025 1 1] [2025 12 31]]]
+           (mapv (comp dates :id) vm/range-presets)))
+    (is (= [[2024 2 1] [2024 2 29]] (vm/preset-dates :last-month [2024 3 31])))
+    (is (= "2025/12/29 - 2026/01/04" (vm/range-text (vm/resolve-range {:preset :this-week} today))))
+    (is (= {:label "Custom range" :from [2026 1 1] :to [2026 1 3]}
+           (vm/resolve-range {:from [2026 1 1] :to [2026 1 3]} today)))))
 
 (deftest controls
   (is (= {:primary-is-stop true :primary-enabled true :save-enabled true :inputs-enabled true

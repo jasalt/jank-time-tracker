@@ -1,0 +1,123 @@
+(ns jktt.range-picker
+  "Reports date range button whose popup offers quick presets beside two
+  month calendars. Two day clicks select an inclusive custom range."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.native :as native]
+            [cljn-qt.ui :as ui]
+            [jktt.chrono :as chrono]
+            [jktt.icons :as icons]
+            [jktt.view-model :as vm])
+  (:include "cljn_qt/typed.hpp"))
+
+(def ^:private weekdays ["Mo" "Tu" "We" "Th" "Fr" "Sa" "Su"])
+
+(defn- month+ [[y m] n]
+  (let [i (+ (* y 12) (dec m) n)]
+    [(quot i 12) (inc (rem i 12))]))
+
+(defn- date-name [[y m d]] (format "{:04}-{:02}-{:02}" y m d))
+
+(def ^:private cell-size {:minimum-width 34 :maximum-width 34 :minimum-height 28 :maximum-height 28})
+
+(defn- day-style [{:keys [from to anchor]} date today]
+  (let [[lo hi] (if anchor [anchor anchor] [from to])
+        edge? (or (= date lo) (= date hi))
+        inside? (and (pos? (compare date lo)) (neg? (compare date hi)))]
+    (str "QPushButton { border: none; border-radius: 3px; "
+         (cond edge? "background: #2f78b7; color: white; "
+               inside? "background: rgba(3, 169, 244, 38); border-radius: 0; "
+               :else "")
+         (when (= date today) "font-weight: bold; text-decoration: underline; ")
+         "} QPushButton:hover { border: 1px solid #2f78b7; }")))
+
+(defn- nav-button [name text label n view]
+  [:QPushButton {:object-name name :text text :flat true :accessible-name label :tool-tip label
+                 :maximum-width 30 :on {:clicked #(swap! view update :month month+ n)}}])
+
+(defn- month-view [view choose! today index]
+  (let [{[y m] :month :as state} (update @view :month month+ index)
+        first-day [y m 1]
+        start (chrono/date+ first-day (- (chrono/weekday first-day)))]
+    [:QWidget {:key (str "month-" index) :layout [:vbox {:margins [8 0 8 0] :spacing 4}]}
+     [:QWidget {:layout [:hbox {:margins 0}]}
+      (if (zero? index) (nav-button "range-prev" "‹" "Previous month" -1 view) [:QWidget {:minimum-width 30}])
+      [:QLabel {:object-name (str "range-month-" index) :text (str (vm/month-names (dec m)) " " y)
+                :alignment #{:align-center} :stretch 1 :style-sheet "font-weight: bold;"}]
+      (if (= 1 index) (nav-button "range-next" "›" "Next month" 1 view) [:QWidget {:minimum-width 30}])]
+     [:QWidget {:layout [:grid {:spacing 2 :margins 0}]}
+      (for [[i text] (map-indexed vector weekdays)]
+        [:QLabel (merge cell-size {:key (str "w" i) :cell [0 i] :text text :alignment #{:align-center}
+                                   :style-sheet "font-weight: bold;"})])
+      (for [i (range 42)
+            :let [[_ dm dd :as date] (chrono/date+ start i)
+                  cell [(inc (quot i 7)) (rem i 7)]]]
+        (if (= dm m)
+          [:QPushButton (merge cell-size {:key (str "d" i) :cell cell :object-name (str "range-day-" (date-name date))
+                                          :text (str dd) :accessible-name (date-name date)
+                                          :style-sheet (day-style state date today)
+                                          :on {:clicked #(choose! date)}})]
+          [:QLabel (merge cell-size {:key (str "o" i) :cell cell :text (str dd) :alignment #{:align-center}
+                                     :enabled false})]))]]))
+
+(defn- popup-view [view selection today choose! pick!]
+  [:QWidget {:layout [:hbox {:margins 0 :spacing 0}]}
+   [:QWidget {:layout [:vbox {:margins 0 :spacing 0}] :minimum-width 150}
+    (for [{:keys [id label]} vm/range-presets]
+      [:QPushButton {:object-name (str "range-preset-" (name id)) :text label :flat true
+                     :checkable true :checked (= id (:preset @selection))
+                     :style-sheet "QPushButton { text-align: left; padding: 6px 12px; border: none; }
+                                   QPushButton:hover { background: palette(alternate-base); }
+                                   QPushButton:checked { background: #0288d1; color: white; }"
+                     :on {:clicked #(pick! {:preset id})}}])
+    [:QWidget {:stretch 1}]]
+   [:QFrame {:frame-shape :v-line :frame-shadow :sunken}]
+   (month-view view choose! today 0)
+   (month-view view choose! today 1)])
+
+(defn mount!
+  "A range button under `owner`. `selection` is {:preset id} or {:from :to};
+  `today` returns the local date. Calls `changed!` after each selection."
+  [owner selection today changed!]
+  (let [button (qt/make :QPushButton {:object-name "range" :accessible-name "Date range"
+                                      :minimum-width 210
+                                      :style-sheet "QPushButton { text-align: left; padding: 5px 10px; }"})
+        popup (qt/make :QWidget {:object-name "range-popup" :layout :vbox})
+        view (atom {:month [1970 1]})
+        sync! (fn []
+                (let [r (vm/resolve-range @selection (today))]
+                  (when (not= (vm/range-text r) (qt/get button :text))
+                    (qt/set! button {:text (vm/range-text r) :tool-tip (:label r)}))
+                  r))
+        pick! (fn [s]
+                (reset! selection s)
+                (swap! view dissoc :anchor)
+                (qt/invoke! popup :hide)
+                (sync!)
+                (changed!))
+        choose! (fn [date]
+                  (if-let [anchor (:anchor @view)]
+                    (let [[a b] (sort [anchor date])] (pick! {:from a :to b}))
+                    (swap! view assoc :anchor date)))
+        mounted (ui/mount! popup #(popup-view view selection (today) choose! pick!)
+                           {:watch [view selection]})
+        open! (fn []
+                (let [{[y m] :from :as r} (sync!)]
+                  ;; The first calendar shows the start month.
+                  (reset! view (assoc r :month [y m])))
+                (ui/render! mounted)
+                (native/with [w QWidget popup b QWidget button o QWidget owner]
+                             (cpp/.adjustSize w)
+                             (let [corner (cpp/.mapToGlobal b (cpp/QPoint (cpp/.width b) (cpp/.height b)))
+                                   left (cpp/.x (cpp/.mapToGlobal o (cpp/QPoint (cpp/int 0) (cpp/int 0))))
+                                   x (cpp/- (cpp/.x corner) (cpp/.width w))]
+                               (cpp/.move w (if (cpp/< x left) left x) (cpp/.y corner))
+                               (cpp/.show w))
+                             nil))]
+    (native/with [w QWidget popup o QWidget owner]
+      ;; Qt::Popup closes on Escape or an outside click; the window owns it.
+                 (cpp/.setParent w o cpp/Qt.Popup)
+                 nil)
+    (icons/install! button :calendar)
+    (qt/on! button :clicked open!)
+    (sync!)
+    {:root button :popup popup :sync! sync!}))

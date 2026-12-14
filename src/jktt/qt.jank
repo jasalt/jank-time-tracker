@@ -19,6 +19,7 @@
             [jktt.log :as log]
             [jktt.project-form :as project-form]
             [jktt.projects :as projects]
+            [jktt.range-picker :as range-picker]
             [jktt.reports :as reports]
             [jktt.task-dialog :as task-dialog]
             [jktt.tracker :as t]
@@ -222,32 +223,34 @@
     (qt/invoke! timer :start)
     timer))
 
-(defn- mount-reports! [ctx target-ms]
-  (let [range-index (atom 0)
-        selected-range #(nth vm/ranges @range-index)
+(defn- mount-reports! [{:keys [svc owner] :as ctx} target-ms]
+  (let [{:keys [zone now]} (:clock svc)
+        selection (atom {:preset :this-week})
+        today #(chrono/local-date zone (now))
+        selected-range #(vm/resolve-range @selection (today))
         stats (statistics/mount! ctx target-ms selected-range)
         work (reports/mount! ctx selected-range)
         {:keys [root ids]}
         (ui/build [:QWidget {:layout [:vbox {:margins 0}]}
-                   [:QWidget {:layout [:hbox {:margins 0}]}
-                    [:QWidget {:stretch 1}]
-                    [:QLabel {:text "Range"}]
-                    [:QComboBox {:id :range :object-name "range" :accessible-name "Date range"
-                                 :items (mapv :label vm/ranges)}]]
+                   [:QWidget {:id :bar :layout [:hbox {:margins 0}]}
+                    [:QWidget {:stretch 1}]]
                    [:QTabWidget {:id :tabs :object-name "report-tabs" :stretch 1}]])
         tabs (:tabs ids)
         refresh! (fn []
                    (when (qt/get root :visible)
-                     ((:refresh! (if (= 0 (qt/get tabs :current-index)) stats work)))))]
+                     ((:refresh! (if (= 0 (qt/get tabs :current-index)) stats work)))))
+        picker (range-picker/mount! owner selection today refresh!)]
+    (qt/add! (:bar ids) (:root picker))
     (native/with [tab-widget QTabWidget tabs overview QWidget (:root stats)
                   items QWidget (:root work)]
                  (cpp/.addTab tab-widget overview (cpp/jqt.conv.to_qstring "Statistics"))
                  (cpp/.addTab tab-widget items (cpp/jqt.conv.to_qstring "Work items"))
                  nil)
     (qt/on! tabs :current-changed (fn [_] (refresh!)))
-    (qt/on! (:range ids) :current-index-changed
-            (fn [index] (reset! range-index index) (refresh!)))
-    {:root root :refresh! refresh!}))
+    {:root root
+     ;; Presets follow the date, so midnight moves the button's text too.
+     :refresh! (fn [] ((:sync! picker)) (refresh!))
+     :popup (:popup picker)}))
 
 (defn- add-pages! [win tracker-root reports projects settings-root]
   (let [pages (qt/make :QStackedWidget {:object-name "pages"})

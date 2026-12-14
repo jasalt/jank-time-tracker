@@ -16,15 +16,12 @@
 
 (defn report-stats
   [{:keys [entries history projects running]} now zone range client-name]
-  (let [{:keys [unit offset]} range
-        bounds (case unit
-                 :week (chrono/week-boundaries zone now offset)
-                 :month (chrono/month-boundaries zone now offset))
-        range-end (min now (last bounds))
+  (let [[range-start range-stop] (vm/range-bounds zone range)
+        range-end (min now range-stop)
         project-map (into {} (map (juxt :id identity) projects))
         rows (for [{:keys [start end project-id task-id] :as e} (cond-> (or history entries) running (conj running))
                    :when start
-                   :let [from (max start (first bounds)) to (min range-end (or end now))]
+                   :let [from (max start range-start) to (min range-end (or end now))]
                    :when (< from to)
                    :let [project (project-map project-id)
                          client (let [c (:client-name project)]
