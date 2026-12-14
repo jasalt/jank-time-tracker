@@ -161,6 +161,20 @@ jktt.clockify, jktt.kimai, jktt.config, jktt.curl ──→ jktt.domain, jktt.ht
 | `src/jktt/qt.jank` | The cljn-qt window, native scroll integration, combos filled through `:items` and a clock tick independent of row rendering |
 | `src/jktt/tracker.jank` | Desktop controller. `cljn-qt.task` delivers provider results on the GUI thread; loads/mutations are serialized and a latest-task slot suppresses obsolete lookups |
 
+## Memory usage
+
+Measured after startup with Clockify account connected:
+
+```
+smem -k -P "jktt-qt" -t
+PID User     Command                         Swap      USS      PSS      RSS
+147392 user     ./target/jktt-qt                   0   110.0M   110.5M   113.8M
+```
+
+| Commit                                   | USS   | PSS   | RSS   |
+|------------------------------------------|-------|-------|-------|
+| 919d903ac1d7b6df08f9a6f6f6fe4699002640e6 | 110.0 | 110.5 | 113.8 |
+
 ## Testing
 
 - `./run-tests`: 55 tests, 217 assertions. Time, config, JSON transport
