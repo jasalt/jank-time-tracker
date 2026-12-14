@@ -54,6 +54,14 @@
   (str (if (:start entry) (chrono/format-friendly zone (:start entry)) "")
        " · " (chrono/format-clock (d/elapsed entry now))))
 
+(defn plot-y
+  "Pixel row of `value` on an axis from 0 at `base` to `axis-max` at `base` -
+  `height`. Floating point: milliseconds times pixels overflows jank's
+  integer multiplication (36000000 * 372 wraps), which garbled the chart
+  in taller windows."
+  [base height axis-max value]
+  (- base (long (* (double value) (/ (double height) (double axis-max))))))
+
 (defn weekly-stats [{:keys [entries history projects running]} now zone]
   (let [bounds (chrono/week-boundaries zone now)
         project-map (into {} (map (juxt :id identity) projects))

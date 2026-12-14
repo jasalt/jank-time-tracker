@@ -2,7 +2,8 @@
   "Stacked daily durations. Segments and target are in milliseconds."
   (:require [cljn-qt.core :as qt]
             [cljn-qt.native :as n]
-            [cljn-qt.widget :as widget])
+            [cljn-qt.widget :as widget]
+            [jktt.view-model :as vm])
   (:include "cljn_qt/typed.hpp" "cljn_qt/widget.hpp"))
 
 (def days ["Mon" "Tue" "Wed" "Thu" "Fri" "Sat" "Sun"])
@@ -33,7 +34,7 @@
           ticks (quot (+ peak (dec step)) step)
           base (- height 32) slot (quot (- width 44) 7)
           x #(+ 38 (quot slot 2) (* % slot))
-          y #(- base (quot (* % (- base 28)) (* step ticks)))]
+          y #(vm/plot-y base (- base 28) (* step ticks) %)]
       (n/with [w QWidget id]
         (let [p (cpp/& (cpp/jqt_widget.painter))
               palette (cpp/.palette w)
