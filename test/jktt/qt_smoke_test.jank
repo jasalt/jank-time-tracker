@@ -67,6 +67,8 @@
      :on-ready
      #(run-steps!
        [(wait "the first snapshot" (fn [] (a/exists? "continue-a")))
+        (fn [] (check "day header" ["Fri Jan 02" "Total   01:30:00"]
+                      [(a/text "day-2026-01-02") (a/text "total-2026-01-02")]))
         (fn [] (check "entries shown" ["late" "early"] [(a/text "title-b") (a/text "title-a")]))
         (fn [] (check "idle" ["Start" "00:00:00" ""] [(a/text "start-stop") (a/text "elapsed") (a/text "status")]))
         (fn [] (check "projects offered" "No project" (a/text "project"))

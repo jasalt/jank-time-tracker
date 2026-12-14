@@ -88,23 +88,31 @@
      [:QScrollArea {:id :scroll :widget-resizable true :stretch 1}]
      [:QLabel {:object-name "status" :text status :word-wrap true}]]))
 
+(defn- entry-row [ctx projects zone enabled e]
+  (let [id (:id e)]
+    [:QWidget {:key id :layout :vbox}
+     [:QLabel {:object-name (str "title-" id) :text (vm/entry-title e)}]
+     [:QLabel {:text (vm/entry-context projects e)}]
+     [:QWidget {:layout :hbox}
+      [:QLabel {:stretch 1 :text (vm/entry-metadata e (:end e) zone)}]
+      (button (str "edit-" id) "Edit" (and enabled (some? (:start e)))
+              #(editor/open! ctx e (fn [patch] (t/update-entry! ctx id patch))))
+      (button (str "continue-" id) "Continue" enabled #(t/continue-entry! ctx id))
+      (button (str "delete-" id) "Delete" enabled #(t/delete-entry! ctx id))]]))
+
 (defn- recent-view [{:keys [svc state] :as ctx}]
   (let [{:keys [snapshot busy loaded]} @state
         {:keys [projects entries]} snapshot zone (get-in svc [:clock :zone])
         enabled (:entry-actions-enabled (vm/controls (some? (:running snapshot)) busy false))]
-    [:QWidget {:layout :vbox}
+    [:QWidget {:layout [:vbox {:margins 0 :spacing 8}]}
      (if (seq entries)
-       (for [e entries]
-         (let [id (:id e)]
-           [:QGroupBox {:key id :layout :vbox}
-            [:QLabel {:object-name (str "title-" id) :text (vm/entry-title e)}]
-            [:QLabel {:text (vm/entry-context projects e)}]
-            [:QWidget {:layout :hbox}
-             [:QLabel {:stretch 1 :text (vm/entry-metadata e (:end e) zone)}]
-             (button (str "edit-" id) "Edit" (and enabled (some? (:start e)))
-                     #(editor/open! ctx e (fn [patch] (t/update-entry! ctx id patch))))
-             (button (str "continue-" id) "Continue" enabled #(t/continue-entry! ctx id))
-             (button (str "delete-" id) "Delete" enabled #(t/delete-entry! ctx id))]]))
+       (for [{:keys [date label total entries]} (vm/entry-days zone entries)]
+         [:QWidget {:key date :layout [:vbox {:margins 0 :spacing 1}]}
+          [:QWidget {:layout [:hbox {:margins 8}]
+                     :style-sheet "background-color: palette(alternate-base); font-weight: bold;"}
+           [:QLabel {:object-name (str "day-" date) :text label :tool-tip date :stretch 1}]
+           [:QLabel {:object-name (str "total-" date) :text (str "Total   " (chrono/format-clock total))}]]
+          (for [entry entries] (entry-row ctx projects zone enabled entry))])
        [:QLabel {:text (if (and busy (not loaded)) "Loading…" "No recent entries.")}])
      [:QWidget {:stretch 1}]]))
 

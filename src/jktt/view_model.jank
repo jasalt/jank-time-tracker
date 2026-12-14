@@ -41,6 +41,18 @@
 (defn entry-title [{:keys [description]}]
   (if (str/blank? description) "(No description)" description))
 
+(defn entry-days
+  "Group newest-first completed rows by local start date. A midnight-spanning
+  entry appears once, with its full duration counted in the header above it."
+  [zone entries]
+  (mapv (fn [rows]
+          (let [start (:start (first rows))]
+            {:date (if start (subs (chrono/format-offset zone start) 0 10) "unknown")
+             :label (if start (first (str/split (chrono/format-friendly zone start) #",")) "Unknown date")
+             :total (reduce + 0 (map #(d/elapsed % (:end %)) rows))
+             :entries (vec rows)}))
+        (partition-by #(when-let [start (:start %)] (first (chrono/day-bounds zone start))) entries)))
+
 (defn entry-context
   "The project label of an entry, or a short project ID when unknown."
   [projects {:keys [project-id]}]

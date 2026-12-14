@@ -6,6 +6,17 @@
 (defn- range [id]
   (first (filter #(= id (:id %)) vm/ranges)))
 
+(deftest daily-rows
+  (let [midnight (chrono/parse-timestamp "2026-01-02T00:00:00Z")
+        rows [{:start midnight :end (+ midnight 60000)}
+              {:start (- midnight 60000) :end midnight}
+              {:start (- midnight 180000) :end (- midnight 60000)}]
+        days (vm/entry-days {:offset 0} rows)]
+    (is (= ["2026-01-02" "2026-01-01"] (mapv :date days)))
+    (is (= [60000 180000] (mapv :total days)))
+    (is (= rows (vec (mapcat :entries days))))
+    (is (= [] (vm/entry-days {:offset 0} [])))))
+
 (deftest options
   (is (= [{:label "No project" :id ""} {:label "Web (Acme)" :id "p1"} {:label "Web" :id "p2"}
           {:label "Web · p3456789" :id "p3456789012"}]
