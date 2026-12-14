@@ -1,0 +1,10 @@
+;; Control: the same program with a plain `inline` variable exits normally.
+(ns control
+  (:include "control.hpp"))
+
+(defn clear [] (cpp/demo.clear) nil)
+(defn is-set [] (cpp/demo.is_set))
+
+(defn -main [& _]
+  (clear)
+  (println "is-set:" (is-set)))

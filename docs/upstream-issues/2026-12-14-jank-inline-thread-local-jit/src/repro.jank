@@ -1,0 +1,12 @@
+;; Two functions use an `inline thread_local` from an :include'd header. The
+;; second one to be JIT-compiled defines the variable again, and LLVM's ORC
+;; segfaults discarding the duplicate.
+(ns repro
+  (:include "state.hpp"))
+
+(defn clear [] (cpp/demo.clear) nil)
+(defn is-set [] (cpp/demo.is_set))
+
+(defn -main [& _]
+  (clear)
+  (println "is-set:" (is-set)))
