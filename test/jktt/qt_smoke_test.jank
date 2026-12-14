@@ -53,6 +53,10 @@
 (def late {:id "b" :description "late" :project-id "p2"
            :start (at "2026-01-02T09:00:00Z") :end (at "2026-01-02T09:30:00Z") :tags []})
 
+(defn- times-visible? [id]
+  (let [name (str "times-" id)]
+    (and (a/exists? name) (qt/get (qt/find (:owner @tracker/current) name) :visible))))
+
 (defn- inline! [field text]
   (a/type! field text)
   (qt-test/key! (qt/find (:owner @tracker/current) field) :return))
@@ -90,7 +94,7 @@
             (check "row icons" [true true] (mapv (fn [id] (icons/icon? (qt/find win id))) ["continue-a" "more-a"]))
             (qt/set! win :size {:width 660 :height 720})))
         (fn [] (let [win (:owner @tracker/current)]
-                 (check "times hidden on narrow rows" false (qt/get (qt/find win "times-a") :visible))
+                 (check "times hidden on narrow rows" false (times-visible? "a"))
                  (qt/set! win :size {:width 850 :height 720})))
         (fn [] (check "times visible again" true (qt/get (qt/find (:owner @tracker/current) "times-a") :visible)))
 
@@ -305,8 +309,14 @@
         (fn [] (check "saved" ["GUI work, revised" false] ((juxt :description :billable) (running state))))
         (fn [] (a/screenshot! "target/screenshots/running.png"))
 
+        (fn [] (reset! stopped-id (:id (running state)))
+          (qt/set! (:owner @tracker/current) :size {:width 660 :height 720}))
         (fn [] (a/click! "start-stop"))
         (wait "the stop" (status-is "Stopping timer complete."))
+        (wait "new narrow row" (fn [] (a/exists? (str "duration-" @stopped-id))))
+        (fn [] (check "old and new rows both omit times" [false false] (mapv times-visible? ["a" @stopped-id]))
+          (qt/set! (:owner @tracker/current) :size {:width 850 :height 720}))
+        (wait "both rows show times after widening" (fn [] (every? times-visible? ["a" @stopped-id])))
         (fn [] (check "stopped, form cleared" ["Start" "" nil] [(a/text "start-stop") (a/text "description") (running state)]))
 
         (fn [] (a/click! "continue-a"))

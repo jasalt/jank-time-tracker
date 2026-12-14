@@ -129,8 +129,8 @@
      (inline-field ctx zone e enabled :description)
      [:QLabel {:object-name (str "context-" id) :text context :tool-tip context :text-format :plain-text
                :stretch 2 :minimum-width 60 :word-wrap true}]
-     (when (and start end)
-       [:QWidget {:id [:times id] :object-name (str "times-" id) :layout [:hbox {:margins 0 :spacing 1}]}
+     (when (and (:wide-rows? @state) start end)
+       [:QWidget {:object-name (str "times-" id) :layout [:hbox {:margins 0 :spacing 1}]}
         (inline-field ctx zone e enabled :start)
         [:QLabel {:text "–"}]
         (inline-field ctx zone e enabled :end)])
@@ -169,16 +169,14 @@
     (qt/set! (:today ids) :text (str "Today: " (chrono/format-clock
                                                 (d/today-total (cond-> (or history entries) running (conj running)) now zone))))))
 
-(defn- style-rows! [rows width]
+(defn- install-row-icons! [rows]
   (doseq [[[kind _] widget] (ui/ids rows)]
-    (if (= kind :times)
-      (qt/set! widget :visible (>= width 760))
-      (when-not (icons/icon? widget) (icons/install! widget kind)))))
+    (when-not (icons/icon? widget) (icons/install! widget kind))))
 
 (defn- rows-input
   "What recent-view reads, so typing in the form leaves the rows alone."
   [state]
-  (select-keys state [:snapshot :busy :loaded :entry-tasks]))
+  (select-keys state [:snapshot :busy :loaded :entry-tasks :wide-rows?]))
 
 (defn render! [{:keys [state] :as ctx}]
   (let [{:keys [mount rows rows-shown]} @(:parts ctx)]
@@ -186,7 +184,7 @@
     (let [input (rows-input @state)]
       (when (not= input @rows-shown)
         (ui/render! rows)
-        (style-rows! rows (qt/get (:scroll (ui/ids mount)) :width))
+        (install-row-icons! rows)
         (reset! rows-shown input))))
   (clock! ctx))
 
@@ -312,7 +310,11 @@
         (cpp/.setFont elapsed font))
       nil)
     (qt/on-event! (:scroll (ui/ids m)) :resize
-                  (fn [{:keys [width]}] (style-rows! rows width) nil))
+                  (fn [{:keys [width]}]
+                    (let [wide? (>= width 760)]
+                      (when (not= wide? (:wide-rows? @(:state ctx)))
+                        (swap! (:state ctx) assoc :wide-rows? wide?)))
+                    nil))
     (swap! parts assoc :completion (watch-suggestions! ctx))
     (reset! current ctx)
     (add-watch (:state ctx) ::render
