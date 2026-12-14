@@ -164,6 +164,46 @@
          shift (+ weekday (* 7 weeks-ago))]
      (mapv #(day-start zone ms (- % shift)) (range 8)))))
 
+(defn- month-start
+  "Start of the month in `zone` containing `ms`, plus `months` months."
+  [zone ms months]
+  (if (= :local zone)
+    (let [t (cpp/cast cpp/time_t (quot ms 1000))
+          tm (cpp/std.tm.)]
+      (cpp/localtime_r (cpp/& t) (cpp/& tm))
+      (cpp/= (.-tm_sec tm) 0)
+      (cpp/= (.-tm_min tm) 0)
+      (cpp/= (.-tm_hour tm) 0)
+      (cpp/= (.-tm_mday tm) 1)
+      (cpp/+= (.-tm_mon tm) (cpp/cast cpp/int months))
+      ;; let mktime find whether summer time applies
+      (cpp/= (.-tm_isdst tm) -1)
+      (mul (cpp/mktime (cpp/& tm)) 1000))
+    (let [offset (:offset zone)
+          {:keys [year month]} (civil ms offset)
+          total (+ (* year 12) (dec month) months)
+          r (mod total 12)
+          y (quot (- total r) 12)
+          m (inc r)]
+      (mul (add (mul (days-from-civil y m 1) 86400) (- offset)) 1000))))
+
+(defn- days-in-month [year month]
+  (let [next-year (if (= month 12) (inc year) year)
+        next-month (if (= month 12) 1 (inc month))]
+    (- (days-from-civil next-year next-month 1)
+       (days-from-civil year month 1))))
+
+(defn month-boundaries
+  "Local midnights for each day of the month containing `ms`, plus the next
+  month's first midnight. With `months-ago`, that month starts that many
+  months earlier."
+  ([zone ms] (month-boundaries zone ms 0))
+  ([zone ms months-ago]
+   (let [start (month-start zone ms (- months-ago))
+         {:keys [year month]} (civil start (offset-at zone start))
+         n (days-in-month year month)]
+     (mapv #(day-start zone start %) (range (inc n))))))
+
 (defn format-minutes
   "`2006-01-02 15:04` in `zone`, as the CLI entry list shows it."
   [zone ms]

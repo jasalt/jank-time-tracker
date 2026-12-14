@@ -3,6 +3,9 @@
             [jktt.chrono :as chrono]
             [jktt.view-model :as vm]))
 
+(defn- range [id]
+  (first (filter #(= id (:id %)) vm/ranges)))
+
 (deftest options
   (is (= [{:label "No project" :id ""} {:label "Web (Acme)" :id "p1"} {:label "Web" :id "p2"}
           {:label "Web · p3456789" :id "p3456789012"}]
@@ -67,7 +70,7 @@
   (is (= 214 (vm/plot-y 400 372 36000000 18000000)))
   (is (= 28 (vm/plot-y 1000 972 36000000 36000000)) "tall windows stay in range"))
 
-(deftest weekly-stats
+(deftest period-stats
   ;; UTC+2: Monday starts Sunday at 22:00 UTC. Split a second entry
   ;; across Tuesday midnight and count the running timer through now.
   (let [at chrono/parse-timestamp
@@ -77,16 +80,25 @@
                   :running {:start (at "2026-03-31T08:00:00Z")}}
         now (at "2026-03-31T09:00:00Z")
         zone {:offset 7200}
-        report (vm/weekly-stats snapshot now zone)]
+        stats #(vm/period-stats snapshot now zone (range %))
+        report (stats :this-week)]
     (is (= [3600000 7200000 0 0 0 0 0] (mapv :ms (:days report))))
     (is (= [["Acme" 7200000] ["No client" 3600000]] (mapv (juxt :client :ms) (:clients report))))
     (is (= [[3600000 0] [3600000 3600000]] (mapv :segments (take 2 (:days report)))))
     (is (= 10800000 (:total report)))
-    (let [last-week (vm/weekly-stats snapshot now zone 1)]
+    (let [last-week (stats :last-week)]
       (is (= [0 0 0 0 0 0 3600000] (mapv :ms (:days last-week))))
       (is (= [["Acme" 3600000]] (mapv (juxt :client :ms) (:clients last-week))))
       (is (= 3600000 (:total last-week))))
-    (is (= ["This week" "Last week"] (mapv :label vm/ranges)))))
+    (let [this-month (stats :this-month)
+          last-month (stats :last-month)]
+      (is (= 31 (count (:days this-month))))
+      (is (= 1 (:day (first (:days this-month)))))
+      (is (= [3600000 3600000 7200000] (mapv :ms (subvec (:days this-month) 28))))
+      (is (= 14400000 (:total this-month)))
+      (is (= 28 (count (:days last-month))))
+      (is (= 0 (:total last-month))))
+    (is (= ["This week" "Last week" "This month" "Last month"] (mapv :label vm/ranges)))))
 
 (deftest controls
   (is (= {:primary-is-stop true :primary-enabled true :save-enabled true :inputs-enabled true

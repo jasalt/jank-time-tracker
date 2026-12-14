@@ -1,6 +1,7 @@
 (ns jktt.statistics
-  "Weekly chart and expandable client breakdown."
-  (:require [cljn-qt.core :as qt]
+  "Daily chart and expandable client breakdown."
+  (:require [clojure.string :as str]
+            [cljn-qt.core :as qt]
             [cljn-qt.ui :as ui]
             [cljn-qt.native :as native]
             [jktt.chart :as chart]
@@ -8,13 +9,16 @@
             [jktt.view-model :as vm])
   (:include "cljn_qt/typed.hpp"))
 
-(defn- chart! [ids {:keys [total days target]}]
+(defn- chart! [ids {:keys [total days target]} range]
   (qt/set! (:total ids) :text (str "Total   " (chrono/format-clock total)))
   (qt/set! (:goal ids) :text (if target (str "Daily target   " (chart/hours target)) ""))
-  (chart/display! (:plot ids) {:segments (mapv :segments days) :target target
-                               :labels (mapv #(str %1 "  " (:date %2)) chart/days days)}))
+  (let [month? (= :month (:unit range))
+        labels (when-not month? (mapv #(str %1 "  " (:date %2)) chart/days days))
+        short-labels (if month? (mapv #(str (:day %)) days) chart/days)]
+    (chart/display! (:plot ids) {:segments (mapv :segments days) :target target
+                                 :labels labels :short-labels short-labels})))
 
-(defn- breakdown [clients expanded toggle! zone weeks-ago]
+(defn- breakdown [clients expanded toggle! zone range]
   [:QWidget {:layout :vbox}
    (if (seq clients)
      (for [[i {:keys [client ms items]}] (map-indexed vector clients)]
@@ -35,22 +39,23 @@
                 [:QLabel {:text (str project "  ·  " title) :text-format :plain-text
                           :word-wrap true :stretch 1}]
                 [:QLabel {:text (chrono/format-clock ms)}]])])]))
-     [:QLabel {:text (if (zero? weeks-ago) "No time tracked this week."
-                         "No time tracked last week.")
+     [:QLabel {:text (str "No time tracked " (str/lower-case (:label range)) ".")
                :alignment #{:align-center}}])
    [:QWidget {:stretch 1}]])
 
 (defn mount! [{:keys [svc state]} target-ms]
   (let [{:keys [zone now]} (:clock svc)
-        weeks-ago (atom 0)
-        read-report #(assoc (vm/weekly-stats (:snapshot @state) (now) zone @weeks-ago)
+        range-index (atom 0)
+        read-report #(assoc (vm/period-stats (:snapshot @state) (now) zone
+                                             (nth vm/ranges @range-index))
                             :target (target-ms))
         report (atom (read-report))
         expanded (atom #{})
         toggle! (fn [client]
                   (swap! expanded (fn [s] (if (s client) (disj s client) (conj s client)))))
-        rows (ui/mount! nil #(breakdown (:clients @report) @expanded toggle! zone @weeks-ago)
-                        {:watch [expanded weeks-ago]})
+        rows (ui/mount! nil #(breakdown (:clients @report) @expanded toggle! zone
+                                        (nth vm/ranges @range-index))
+                        {:watch [expanded range-index]})
         {:keys [root ids]} (ui/build [:QWidget {:layout [:vbox {:margins 0}]}
                                       [:QGroupBox {:title "Daily hours by client" :layout :vbox :stretch 1}
                                        [:QWidget {:layout [:hbox {:margins 0}]}
@@ -63,16 +68,16 @@
                                                           :minimum-width 420 :minimum-height 185}]]
                                       [:QGroupBox {:title "By client" :layout :vbox :stretch 1}
                                        [:QScrollArea {:id :area :widget-resizable true}]]])]
-    (chart! ids @report)
+    (chart! ids @report (nth vm/ranges @range-index))
     (native/with [area QScrollArea (:area ids) contents QWidget (ui/root rows)]
-      (cpp/.setWidget area contents) nil)
+                 (cpp/.setWidget area contents) nil)
     (let [refresh! (fn []
                      (let [next (read-report)]
                        (when (not= next @report)
                          (reset! report next)
-                         (chart! ids next)
+                         (chart! ids next (nth vm/ranges @range-index))
                          (ui/render! rows))))]
       (qt/on! (:range ids) :current-index-changed
-              (fn [index] (reset! weeks-ago index) (refresh!)))
+              (fn [index] (reset! range-index index) (refresh!)))
       {:root root
        :refresh! refresh!})))

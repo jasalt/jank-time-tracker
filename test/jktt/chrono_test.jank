@@ -84,6 +84,28 @@
        (is (= 10800 (chrono/offset-at :local 1774818000000)))
        (is (= "2026-03-30T00:00:00+03:00" (chrono/format-offset :local 1774818000000))))))
 
+(deftest month-boundaries
+  (let [zone {:offset 7200}
+        jan (chrono/month-boundaries zone t 0)
+        dec (chrono/month-boundaries zone t 1)]
+    (is (= 32 (count jan)))
+    (is (= (chrono/parse-timestamp "2025-12-31T22:00:00Z") (first jan)))
+    (is (= (chrono/parse-timestamp "2026-01-31T22:00:00Z") (last jan)))
+    (is (= 32 (count dec)))
+    (is (= (chrono/parse-timestamp "2025-11-30T22:00:00Z") (first dec)))
+    (is (= (chrono/parse-timestamp "2025-12-31T22:00:00Z") (last dec))))
+  (let [feb (chrono/month-boundaries {:offset 0}
+                                     (chrono/parse-timestamp "2024-02-10T12:00:00Z"))]
+    (is (= 30 (count feb)) "February in a leap year")
+    (is (= "2024-02-01T00:00:00Z" (chrono/format-utc (first feb))))
+    (is (= "2024-03-01T00:00:00Z" (chrono/format-utc (last feb)))))
+  (with-tz "EET-2EEST,M3.5.0/3,M10.5.0/4"
+    #(let [march (chrono/month-boundaries :local (chrono/parse-timestamp "2026-03-15T12:00:00Z"))]
+       (is (= 32 (count march)))
+       (is (= "2026-03-01T00:00:00+02:00" (chrono/format-offset :local (first march))))
+       (is (= "2026-04-01T00:00:00+03:00" (chrono/format-offset :local (last march))))
+       (is (= 82800000 (- (nth march 29) (nth march 28))) "23-hour DST day"))))
+
 (deftest display-formats
   (is (= "2026-01-02 05:04" (chrono/format-minutes {:offset 7200} t)))
   (is (= "Fri Jan 02, 5:04 AM" (chrono/format-friendly {:offset 7200} t)))

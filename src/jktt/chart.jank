@@ -41,23 +41,26 @@
   "Draw plot into the current thread's painter (see chart.hpp). The palette's
   colours come in as names (\"#rrggbb\"), so this needs no widget and can
   run off the GUI thread."
-  [{:keys [segments target hourly labels]} width height {:keys [ink grid]}]
+  [{:keys [segments target hourly labels short-labels]} width height {:keys [ink grid]}]
   (let [values (mapv #(reduce + 0 %) segments)
+        n (count segments)
         peak (reduce max (max 3600000 (or target 0)) values)
         step (* 60000 (cond hourly 60 (> peak 72000000) 600 (> peak 43200000) 240
-                             (> peak 18000000) 120 (> peak 7200000) 60 :else 30))
+                            (> peak 18000000) 120 (> peak 7200000) 60 :else 30))
         ticks (quot (+ peak (dec step)) step)
-        base (- height 32) slot (quot (- width 44) 7)
+        base (- height 32) slot (quot (- width 44) n)
+        right (+ 38 (* n slot))
         x #(+ 38 (quot slot 2) (* % slot))
-        y #(vm/plot-y base (- base 28) (* step ticks) %)]
+        y #(vm/plot-y base (- base 28) (* step ticks) %)
+        every (max 1 (quot 30 slot))]
     (doseq [i (range (inc ticks))]
       (let [v (* i step) top (y v)]
         (pen! grid 0.55)
-        (line! 38 top (+ 38 (* 7 slot)) top)
+        (line! 38 top right top)
         (pen! ink 1.0)
         (when (or (even? i) (>= (quot (- base 28) ticks) 20))
           (label! 17 top (if (zero? (rem v 3600000)) (str (quot v 3600000) "h") (hours v))))))
-    (doseq [i (range 7)]
+    (doseq [i (range n)]
       (let [v (values i) cx (x i) top (y v) half (quot slot 4)
             edges (vec (reductions + 0 (segments i)))]
         (doseq [j (range (count (segments i)))]
@@ -65,13 +68,18 @@
             (when (> a b)
               (bar! (- cx half) b (* 2 half) (- a b) (color j)))))
         (pen! ink 1.0)
-        (label! cx (+ base 16) (if (and labels (> slot 85)) (labels i) (days i)))
-        (when (pos? v)
+        (let [text (if (and labels (> slot 85))
+                     (labels i)
+                     (or (when short-labels (short-labels i))
+                         (when (= 7 n) (days i))))]
+          (when (and text (or (and labels (> slot 85)) (zero? (rem i every))))
+            (label! cx (+ base 16) text)))
+        (when (and (pos? v) (> slot 40))
           (let [anchor (if (and target (< v target) (< (- top (y target)) 24)) (y target) top)]
             (label! cx (- anchor 13) (hours v))))))
     (when target
       (pen! ink 1.0)
-      (doseq [left (range 38 (+ 38 (* 7 slot)) 10)]
+      (doseq [left (range 38 right 10)]
         (line! left (y target) (+ left 6) (y target))))
     nil))
 
