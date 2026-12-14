@@ -71,16 +71,22 @@
   ;; UTC+2: Monday starts Sunday at 22:00 UTC. Split a second entry
   ;; across Tuesday midnight and count the running timer through now.
   (let [at chrono/parse-timestamp
-        report (vm/weekly-stats
-                {:projects [{:id "p" :name "Web" :client-name "Acme"}]
-                 :entries [{:start (at "2026-03-29T21:00:00Z") :end (at "2026-03-29T22:30:00Z") :project-id "p"}
-                           {:start (at "2026-03-30T21:30:00Z") :end (at "2026-03-30T23:00:00Z") :project-id "p"}]
-                 :running {:start (at "2026-03-31T08:00:00Z")}}
-                (at "2026-03-31T09:00:00Z") {:offset 7200})]
+        snapshot {:projects [{:id "p" :name "Web" :client-name "Acme"}]
+                  :entries [{:start (at "2026-03-29T21:00:00Z") :end (at "2026-03-29T22:30:00Z") :project-id "p"}
+                            {:start (at "2026-03-30T21:30:00Z") :end (at "2026-03-30T23:00:00Z") :project-id "p"}]
+                  :running {:start (at "2026-03-31T08:00:00Z")}}
+        now (at "2026-03-31T09:00:00Z")
+        zone {:offset 7200}
+        report (vm/weekly-stats snapshot now zone)]
     (is (= [3600000 7200000 0 0 0 0 0] (mapv :ms (:days report))))
     (is (= [["Acme" 7200000] ["No client" 3600000]] (mapv (juxt :client :ms) (:clients report))))
     (is (= [[3600000 0] [3600000 3600000]] (mapv :segments (take 2 (:days report)))))
-    (is (= 10800000 (:total report)))))
+    (is (= 10800000 (:total report)))
+    (let [last-week (vm/weekly-stats snapshot now zone 1)]
+      (is (= [0 0 0 0 0 0 3600000] (mapv :ms (:days last-week))))
+      (is (= [["Acme" 3600000]] (mapv (juxt :client :ms) (:clients last-week))))
+      (is (= 3600000 (:total last-week))))
+    (is (= ["This week" "Last week"] (mapv :label vm/ranges)))))
 
 (deftest controls
   (is (= {:primary-is-stop true :primary-enabled true :save-enabled true :inputs-enabled true

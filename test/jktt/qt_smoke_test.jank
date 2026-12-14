@@ -94,6 +94,13 @@
           (a/screenshot! "target/screenshots/statistics.png"))
         (fn [] (a/click! "show-settings") (a/toggle! "target-enabled") (a/click! "show-statistics")
           (check "target disabled" "" (a/text "week-goal")))
+        (fn [] (check "range selector offers this and last week"
+                      ["This week" "Last week"]
+                      (qt/items (qt/find (:owner @tracker/current) "range"))))
+        (fn [] (a/choose! "range" 1))
+        (fn [] (check "last week report" "Total   00:00:00" (a/text "week-total")))
+        (fn [] (a/choose! "range" 0))
+        (fn [] (check "back to this week" "Total   01:30:00" (a/text "week-total")))
         (fn [] (a/click! "show-tools") (a/click! "open-logs"))
         (wait "the logs window" (fn [] (some-> @tools/logs-window qt/alive?)))
         (fn [] (check "logs show statuses" true

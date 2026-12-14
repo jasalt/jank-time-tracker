@@ -155,11 +155,14 @@
   [(day-start zone ms 0) (day-start zone ms 1)])
 
 (defn week-boundaries
-  "Eight local midnights, Monday through the following Monday."
-  [zone ms]
-  (let [offset (offset-at zone ms)
-        weekday (with-utc-tm [tm ms offset] (mod (+ 6 (.-tm_wday tm)) 7))]
-    (mapv #(day-start zone ms (- % weekday)) (range 8))))
+  "Eight local midnights, Monday through the following Monday. With
+  `weeks-ago`, the week starts that many weeks earlier."
+  ([zone ms] (week-boundaries zone ms 0))
+  ([zone ms weeks-ago]
+   (let [offset (offset-at zone ms)
+         weekday (with-utc-tm [tm ms offset] (mod (+ 6 (.-tm_wday tm)) 7))
+         shift (+ weekday (* 7 weeks-ago))]
+     (mapv #(day-start zone ms (- % shift)) (range 8)))))
 
 (defn format-minutes
   "`2006-01-02 15:04` in `zone`, as the CLI entry list shows it."

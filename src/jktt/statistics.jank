@@ -14,7 +14,7 @@
   (chart/display! (:plot ids) {:segments (mapv :segments days) :target target
                                :labels (mapv #(str %1 "  " (:date %2)) chart/days days)}))
 
-(defn- breakdown [clients expanded toggle! zone]
+(defn- breakdown [clients expanded toggle! zone weeks-ago]
   [:QWidget {:layout :vbox}
    (if (seq clients)
      (for [[i {:keys [client ms items]}] (map-indexed vector clients)]
@@ -35,34 +35,44 @@
                 [:QLabel {:text (str project "  ·  " title) :text-format :plain-text
                           :word-wrap true :stretch 1}]
                 [:QLabel {:text (chrono/format-clock ms)}]])])]))
-     [:QLabel {:text "No time tracked this week." :alignment #{:align-center}}])
+     [:QLabel {:text (if (zero? weeks-ago) "No time tracked this week."
+                         "No time tracked last week.")
+               :alignment #{:align-center}}])
    [:QWidget {:stretch 1}]])
 
 (defn mount! [{:keys [svc state]} target-ms]
   (let [{:keys [zone now]} (:clock svc)
-        read-report #(assoc (vm/weekly-stats (:snapshot @state) (now) zone) :target (target-ms))
+        weeks-ago (atom 0)
+        read-report #(assoc (vm/weekly-stats (:snapshot @state) (now) zone @weeks-ago)
+                            :target (target-ms))
         report (atom (read-report))
         expanded (atom #{})
         toggle! (fn [client]
                   (swap! expanded (fn [s] (if (s client) (disj s client) (conj s client)))))
-        rows (ui/mount! nil #(breakdown (:clients @report) @expanded toggle! zone)
-                        {:watch [expanded]})
+        rows (ui/mount! nil #(breakdown (:clients @report) @expanded toggle! zone @weeks-ago)
+                        {:watch [expanded weeks-ago]})
         {:keys [root ids]} (ui/build [:QWidget {:layout [:vbox {:margins 0}]}
-                                     [:QGroupBox {:title "This week · Daily hours by client" :layout :vbox :stretch 1}
-                                      [:QWidget {:layout [:hbox {:margins 0}]}
-                                       [:QLabel {:id :total :object-name "week-total" :stretch 1}]
-                                       [:QLabel {:id :goal :object-name "week-goal"}]]
-                                      [:JkttWeeklyChart {:id :plot :object-name "week-chart" :stretch 1
-                                                         :minimum-width 420 :minimum-height 185}]]
-                                     [:QGroupBox {:title "By client" :layout :vbox :stretch 1}
-                                      [:QScrollArea {:id :area :widget-resizable true}]]])]
+                                      [:QGroupBox {:title "Daily hours by client" :layout :vbox :stretch 1}
+                                       [:QWidget {:layout [:hbox {:margins 0}]}
+                                        [:QLabel {:id :total :object-name "week-total" :stretch 1}]
+                                        [:QComboBox {:id :range :object-name "range"
+                                                     :items (mapv :label vm/ranges)
+                                                     :tool-tip "Date range"}]
+                                        [:QLabel {:id :goal :object-name "week-goal"}]]
+                                       [:JkttWeeklyChart {:id :plot :object-name "week-chart" :stretch 1
+                                                          :minimum-width 420 :minimum-height 185}]]
+                                      [:QGroupBox {:title "By client" :layout :vbox :stretch 1}
+                                       [:QScrollArea {:id :area :widget-resizable true}]]])]
     (chart! ids @report)
     (native/with [area QScrollArea (:area ids) contents QWidget (ui/root rows)]
       (cpp/.setWidget area contents) nil)
-    {:root root
-     :refresh! (fn []
-                 (let [next (read-report)]
-                   (when (not= next @report)
-                     (reset! report next)
-                     (chart! ids next)
-                     (ui/render! rows))))}))
+    (let [refresh! (fn []
+                     (let [next (read-report)]
+                       (when (not= next @report)
+                         (reset! report next)
+                         (chart! ids next)
+                         (ui/render! rows))))]
+      (qt/on! (:range ids) :current-index-changed
+              (fn [index] (reset! weeks-ago index) (refresh!)))
+      {:root root
+       :refresh! refresh!})))
