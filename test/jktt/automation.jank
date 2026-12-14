@@ -29,11 +29,11 @@
     (when-not (cpp/.save (cpp/.grab w) (cpp/jqt.conv.to_qstring path))
       (throw (ex-info "Could not save screenshot" {:path path})))))
 (defn popup-visible? []
-  (n/with [c QCompleter (:completer (:completion @tracker/current))] (cpp/.isVisible (cpp/.popup c))))
+  (n/with [c QCompleter (:completer (tracker/part @tracker/current :completion))] (cpp/.isVisible (cpp/.popup c))))
 (defn popup-screenshot!
   "Save the window with the completer's popup drawn over it where it shows."
   [path]
-  (let [popup (n/with [c QCompleter (:completer (:completion @tracker/current))] (cpp/.popup c))]
+  (let [popup (n/with [c QCompleter (:completer (tracker/part @tracker/current :completion))] (cpp/.popup c))]
     (n/with [w QWidget (:owner @tracker/current) p QWidget popup]
       (let [img (cpp/.grab w)
             painter (cpp/QPainter (cpp/& img))]
@@ -45,7 +45,7 @@
 (defn complete!
   "Press keys in the description completer's popup, e.g. :down :return."
   [& ks]
-  (let [popup (n/with [c QCompleter (:completer (:completion @tracker/current))] (cpp/.popup c))]
+  (let [popup (n/with [c QCompleter (:completer (tracker/part @tracker/current :completion))] (cpp/.popup c))]
     (doseq [k ks] (t/key! popup k))))
 (defn choose!
   "Pick `index` of a combo like the popup does. t/choose! only changes the

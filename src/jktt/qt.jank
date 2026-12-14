@@ -19,7 +19,16 @@
             [jktt.view-model :as vm])
   (:include "cstdlib" "cljn_qt/typed.hpp" "QFont"))
 
-(defonce current (atom nil))
+(defonce ^{:doc "The open tracker's ctx, for the REPL and tests. Never
+  replaced while its window lives: ctx is created once and widgets created
+  later live in its :parts atom, so every handler sees the same ctx."}
+  current (atom nil))
+
+(defn part
+  "A widget handle or helper created after ctx (see setup!): :mount :rows
+  :stats :completion."
+  [ctx k]
+  (get @(:parts ctx) k))
 
 (defn- button [id text enabled f]
   [:QPushButton {:object-name id :text text :enabled enabled :on {:clicked f}}])
@@ -80,11 +89,12 @@
        [:QLabel {:text (if (and busy (not loaded)) "Loading…" "No recent entries.")}])
      [:QWidget {:stretch 1}]]))
 
-(defn- clock! [{:keys [svc state mount stats]}]
-  (when (qt/get (:root stats) :visible) ((:refresh! stats)))
+(defn- clock! [{:keys [svc state] :as ctx}]
+  (let [stats (part ctx :stats)]
+    (when (qt/get (:root stats) :visible) ((:refresh! stats))))
   (let [{:keys [entries history running]} (:snapshot @state)
         now ((get-in svc [:clock :now])) zone (get-in svc [:clock :zone])
-        ids (ui/ids mount)]
+        ids (ui/ids (part ctx :mount))]
     (qt/set! (:elapsed ids) :text (chrono/format-clock (if running (d/elapsed running now) 0)))
     (qt/set! (:today ids) :text (str "Today: " (chrono/format-clock
                                                 (d/today-total (cond-> (or history entries) running (conj running)) now zone))))))
@@ -94,18 +104,24 @@
   [state]
   (select-keys state [:snapshot :busy :loaded]))
 
-(defn render! [{:keys [mount rows rows-shown state] :as ctx}]
-  (ui/render! mount)
-  (let [input (rows-input @state)]
-    (when (not= input @rows-shown)
-      (ui/render! rows)
-      (reset! rows-shown input)))
+(defn render! [{:keys [state] :as ctx}]
+  (let [{:keys [mount rows rows-shown]} @(:parts ctx)]
+    (ui/render! mount)
+    (let [input (rows-input @state)]
+      (when (not= input @rows-shown)
+        (ui/render! rows)
+        (reset! rows-shown input))))
   (clock! ctx))
 
-(defn- tick! [ctx]
-  (when (identical? ctx @current)
-    (clock! ctx)
-    (qt/later! 1000 #(tick! ctx))))
+(defn- start-clock!
+  "Update the ticker every second from a timer the window owns: it stops
+  when the window goes, and nothing else can stop it. The timeout calls the
+  clock! var, so a reloaded clock! takes effect on the next tick."
+  [ctx win]
+  (let [timer (qt/make :QTimer {:interval 1000} win)]
+    (qt/on! timer :timeout #(clock! ctx))
+    (qt/invoke! timer :start)
+    timer))
 
 (defn- add-pages! [win tracker-root stats settings-root tools-root]
   (let [pages (qt/make :QStackedWidget {:object-name "pages"})
@@ -144,9 +160,9 @@
 (defn- watch-suggestions!
   "Complete the description from past entries in the snapshot (no
   requests); choosing one also sets its project, task and billable flag."
-  [{:keys [state mount] :as ctx}]
+  [{:keys [state] :as ctx}]
   (let [suggestions (atom [])
-        c (completion/install! (qt/find (ui/root mount) "description") suggestions
+        c (completion/install! (qt/find (ui/root (part ctx :mount)) "description") suggestions
                                #(t/suggestion-chosen! ctx %))
         refresh! (fn [snapshot]
                    (reset! suggestions (vm/description-suggestions snapshot))
@@ -158,17 +174,25 @@
                    (qt/later! #(refresh! (:snapshot @state))))))
     (assoc c :suggestions suggestions)))
 
-(defn- setup! [svc {:keys [title on-ready]}]
+(defonce ^:private setup-opts (atom {}))
+
+(defn- setup! [svc {:keys [title on-ready] :as opts}]
+  ;; ctx is complete before any view or handler captures it; what's created
+  ;; afterwards goes in its :parts atom. See
+  ;; docs/adr/2026-12-14-one-ctx-per-window.md.
   (let [win (qt/make :QWidget {:window-title (or title "Jank Time Tracker") :layout :vbox
                                :size {:width 850 :height 720}})
-        ctx (assoc (t/tracker svc win) :confirm-stop! #(confirm/stop-edited! win %))
+        ctx (assoc (t/tracker svc win)
+                   :confirm-stop! #(confirm/stop-edited! win %)
+                   :parts (atom {}))
+        parts (:parts ctx)
         m (ui/mount! nil #(tracker-view ctx))
         rows (ui/mount! nil #(recent-view ctx))
         prefs (settings/mount! (:configs svc))
-        ctx (assoc ctx :stats (statistics/mount! ctx (:target-ms prefs))
-                   :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx))))
         queued (atom false)]
-    (add-pages! win (ui/root m) (:stats ctx) (:root prefs) (tools/mount! (get-in svc [:clock :zone])))
+    (swap! parts assoc :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx)))
+           :stats (statistics/mount! ctx (:target-ms prefs)))
+    (add-pages! win (ui/root m) (part ctx :stats) (:root prefs) (tools/mount! (get-in svc [:clock :zone])))
     (log/watch-status! (:state ctx))
     (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)
                   elapsed QLabel (:elapsed (ui/ids m))]
@@ -179,17 +203,38 @@
         (cpp/.setBold font (cpp/bool true))
         (cpp/.setFont elapsed font))
       nil)
-    (let [ctx (assoc ctx :completion (watch-suggestions! ctx))]
-      (reset! current ctx)
-      (add-watch (:state ctx) ::render
-                 (fn [_ _ old new]
-                   (when (and (not= old new) (compare-and-set! queued false true))
-                     (qt/later! #(do (reset! queued false) (render! ctx))))))
-      (render! ctx)
-      (qt/show! win)
-      (t/load! ctx)
-      (tick! ctx)
-      (when on-ready (on-ready)))))
+    (swap! parts assoc :completion (watch-suggestions! ctx))
+    (reset! current ctx)
+    (add-watch (:state ctx) ::render
+               (fn [_ _ old new]
+                 (when (and (not= old new) (compare-and-set! queued false true))
+                   (qt/later! #(do (reset! queued false) (render! ctx))))))
+    (render! ctx)
+    (qt/show! win)
+    (t/load! ctx)
+    (swap! parts assoc :clock (start-clock! ctx win))
+    (reset! setup-opts (dissoc opts :on-ready))
+    (when on-ready (on-ready))))
+
+(defn close!
+  "Destroy the open tracker window and drop its watches."
+  []
+  (when-let [ctx @current]
+    (remove-watch (:state ctx) ::render)
+    (remove-watch (:state ctx) ::log/status)
+    (remove-watch (:state ctx) ::suggestions)
+    (qt/destroy! (:owner ctx)))
+  (reset! current nil))
+
+(defn rebuild!
+  "Replace the open window with a new one for the same service: after code
+  changes to views, handlers or setup, which closures built earlier don't
+  see. The service keeps its state (e.g. gui-dev's fixtures); the form
+  reloads from it. Call it from any thread."
+  []
+  (when-let [svc (:svc @current)]
+    (qt/gui #(do (close!) (setup! svc @setup-opts)))
+    nil))
 
 (defn run-tracker [svc & {:as opts}]
   (let [previous @qt/on-error
@@ -205,12 +250,7 @@
                     (setup! svc opts)))
          (when @expired (throw (ex-info "GUI test timed out" {})))
          (finally
-           (when-let [ctx @current]
-             (remove-watch (:state ctx) ::render)
-             (remove-watch (:state ctx) ::log/status)
-             (remove-watch (:state ctx) ::suggestions)
-             (qt/destroy! (:owner ctx)))
-           (reset! current nil)
+           (close!)
            (reset! qt/on-error previous)))))
 
 (defn -main [& _]

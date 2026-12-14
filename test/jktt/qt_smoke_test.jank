@@ -43,6 +43,7 @@
     (qt/later! qt/quit!)))
 
 (def ^:private stopped-id (atom nil))
+(def ^:private now (atom 0))
 
 (defn- at [text] (chrono/parse-timestamp text))
 
@@ -55,9 +56,10 @@
 (defn- running [state] (first (filter #(nil? (:end %)) (vals (:entries @state)))))
 
 (defn -main [& _]
+  (reset! now (at "2026-01-02T10:00:00Z"))
   (let [state (fake/state [early late])
         svc (app/service (fn [_] (fake/backend state)) (config/memory-store fake/config)
-                         :clock (fake/clock (at "2026-01-02T10:00:00Z")))]
+                         :clock (fake/clock #(deref now)))]
     (println "tracker")
     (tracker/run-tracker
      svc :auto-quit-ms 60000
@@ -74,7 +76,7 @@
         (fn [] (check "clearing project discarded both lookups"
                       ["No project" "No task" {:items [] :loading false}]
                       [(a/text "project") (a/text "task") (:tasks @(:state @tracker/current))]))
-        (fn [] (reset! rows-before (ui/stats (:rows @tracker/current))))
+        (fn [] (reset! rows-before (ui/stats (tracker/part @tracker/current :rows))))
         (fn [] (a/type! "description" "GUI work"))
         (fn [] (a/click! "show-statistics")
           (check "statistics selected" [false true 1]
@@ -114,14 +116,17 @@
                   (qt/get (qt/find (:owner @tracker/current) "pages") :current-index)
                   (a/text "description")]))
         (fn [] (check "typing leaves the entry rows alone" (:renders @rows-before)
-                      (:renders (ui/stats (:rows @tracker/current)))))
+                      (:renders (ui/stats (tracker/part @tracker/current :rows)))))
         (fn [] (a/choose! "project" 1))
         (wait "the project's tasks" (fn [] (= "No task" (a/text "task"))))
         (fn [] (a/choose! "task" 2))
         (fn [] (check "a task chosen" "Build" (a/text "task")))
         (fn [] (a/click! "start-stop"))
         (wait "the start" (status-is "Starting timer complete."))
-        (fn [] (check "running" "Stop" (a/text "start-stop")))
+        (fn [] (check "running" "Stop" (a/text "start-stop"))
+          (swap! now + 5000))
+        (wait "the ticker to advance by itself" (fn [] (= "00:00:05" (a/text "elapsed"))))
+        (fn [] (reset! now (at "2026-01-02T10:00:00Z")))
         (fn [] (check "the started entry has the form's values, billable from the project"
                       ["GUI work" "p1" "t2" true]
                       ((juxt :description :project-id :task-id :billable) (running state))))
@@ -192,7 +197,7 @@
           (a/type! "description" "")
           (a/keys! "description" "EAR"))
         (fn [] (check "suggestions match case-insensitively" ["early — Website (Acme)"]
-                      (completion/popup-rows (:completion @tracker/current)))
+                      (completion/popup-rows (tracker/part @tracker/current :completion)))
           (check "typing made no requests" [] (:calls @state))
           (check "popup visible" true (a/popup-visible?))
           (a/popup-screenshot! "target/screenshots/description-completion.png")
@@ -242,7 +247,22 @@
         (fn [] (check "save keeps the edits on the stopped entry" ["early, saved" true true nil]
                       [(get-in @state [:entries @stopped-id :description])
                        (get-in @state [:entries @stopped-id :billable])
-                       (some? (get-in @state [:entries @stopped-id :end])) (running state)]))]
+                       (some? (get-in @state [:entries @stopped-id :end])) (running state)]))
+
+        ;; rebuild! swaps in a new window wired to the same service.
+        (fn [] (a/type! "description" "early") (a/click! "start-stop"))
+        (wait "a timer before the rebuild" (status-is "Starting timer complete."))
+        (fn [] (reset! stopped-id (:owner @tracker/current)) (tracker/rebuild!))
+        (wait "the new window" (fn [] (and (some? @tracker/current)
+                                           (not= @stopped-id (:owner @tracker/current))
+                                           (= "Stop" (a/text "start-stop")))))
+        (fn [] (check "the old window is gone" false (qt/alive? @stopped-id))
+          (swap! now + 7000))
+        (wait "the new window's ticker" (fn [] (= "00:00:07" (a/text "elapsed"))))
+        (fn [] (a/type! "description" "edited after rebuild") (a/click! "start-stop"))
+        (wait "the new window still confirms" (fn [] (some? (confirm/current))))
+        (fn [] (a/click-in! (confirm/current) "stop-discard"))
+        (wait "the stop after rebuild" (status-is "Stopping timer complete."))]
        0)))
   (let [{:keys [pass fail]} @results]
     (println "----")
