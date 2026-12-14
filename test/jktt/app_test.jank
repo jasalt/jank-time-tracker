@@ -20,6 +20,13 @@
 (def done-late {:id "b" :description "late" :project-id "p1" :task-id "t1" :billable true
                 :start (at "2026-01-02T09:00:00Z") :end (at "2026-01-02T09:30:00Z") :tags ["y"]})
 
+(deftest project-time
+  (let [state (fake/state (concat (map #(assoc done-early :id (str %)) (range 110))
+                                  [done-late (assoc done-late :id "other" :project-id "p2")
+                                   (assoc done-late :id "running" :end nil)]))]
+    (is (= {"" (* 110 3600000) "t1" 1800000} (app/project-time (svc state) "p1")))
+    (is (= "Task name is required" (message #(app/rename-task (svc state) "p1" "t1" " "))))))
+
 (deftest snapshot
   (let [state (fake/state [done-early done-late {:id "r" :start (at "2026-01-02T09:45:00Z")}])
         s (app/snapshot (svc state) 30)]

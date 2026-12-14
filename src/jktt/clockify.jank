@@ -42,11 +42,17 @@
      (seq (:task-id input)) (assoc "taskId" (:task-id input))
      (seq (:tags input)) (assoc "tagIds" (vec (:tags input))))))
 
+(defn- estimate-seconds [raw]
+  (let [[_ h m s] (re-matches #"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?" (or raw ""))
+        value #(or (parse-long (or % "")) 0)]
+    (+ (* 3600 (value h)) (* 60 (value m)) (value s))))
+
 (defn backend
   "A backend over Clockify for `api-key`, sending through `transport`."
   [{:keys [api-key transport base-url] :or {base-url default-base-url}}]
   (let [c {:api-key api-key :transport transport}
         get* #(request c "GET" % nil)
+        project-url #(http/url base-url "/workspaces/{}/projects/{}" %1 %2)
         entries #(mapv map-entry (j/objects "Clockify" %))
         page (fn [workspace-id user-id limit number]
                (entries (get* (str (http/url base-url "/workspaces/{}/user/{}/time-entries" workspace-id user-id)
@@ -72,6 +78,62 @@
                 :archived (or (j/boolean* m "archived") (j/boolean* m "isArchived"))})
              (j/objects "Clockify" (get* (str (http/url base-url "/workspaces/{}/projects" workspace-id)
                                               "?archived=false&page-size=1000")))))
+
+     :create-project
+     (fn [ws name client]
+       (let [url (http/url base-url "/workspaces/{}/projects" ws)
+             body (cond-> {"name" name} (seq (:id client)) (assoc "clientId" (:id client)))
+             m (j/object "Clockify" (request c "POST" url (json/write-str body)))]
+         {:id (j/string m "id") :name (j/string m "name") :workspace-id ws
+          :client-id (or (not-empty (j/string m "clientId")) (:id client) "")
+          :client-name (or (not-empty (j/string m "clientName")) (when (seq (:id client)) (:name client)) "")
+          :color (j/string m "color") :billable (or (j/boolean* m "billable") (j/boolean* m "isBillable"))}))
+
+     :clients
+     (fn [ws]
+       (mapv (fn [m] {:id (j/string m "id") :name (j/string m "name")})
+             (j/objects "Clockify" (get* (str (http/url base-url "/workspaces/{}/clients" ws)
+                                              "?archived=false&page-size=1000")))))
+
+     :project-page
+     (fn [ws user id size number]
+       (entries (get* (str (http/url base-url "/workspaces/{}/user/{}/time-entries" ws user)
+                           "?project=" (http/escape id) "&page-size=" size "&page=" number))))
+
+     :project-estimate
+     (fn [ws id]
+       (estimate-seconds (get-in (get* (project-url ws id)) ["timeEstimate" "estimate"])))
+
+     :update-project
+     (fn [ws id {:keys [name color client-id estimate]}]
+       (let [url (project-url ws id)
+             old (j/object "Clockify" (get* url))]
+         (when (or name color client-id)
+           (request c "PUT" url
+                    (json/write-str
+                     (cond-> (select-keys old ["name" "color" "clientId" "billable" "archived" "note" "isPublic"])
+                       (contains? old "public") (assoc "isPublic" (get old "public"))
+                       name (assoc "name" name)
+                       color (assoc "color" color)
+                       client-id (assoc "clientId" client-id)))))
+         (when estimate
+           (request c "PATCH" (str url "/estimate")
+                    (json/write-str {"timeEstimate" (assoc (get old "timeEstimate")
+                                                           "type" "MANUAL" "active" (pos? estimate)
+                                                           "estimate" (str "PT" estimate "S"))})))))
+
+     :create-task
+     (fn [ws id name]
+       (let [url (str (project-url ws id) "/tasks")
+             m (j/object "Clockify" (request c "POST" url (json/write-str {"name" name})))]
+         {:id (j/string m "id") :name (j/string m "name") :project-id id :status (j/string m "status")}))
+
+     :rename-task
+     (fn [ws id task-id name]
+       (let [url (http/url base-url "/workspaces/{}/projects/{}/tasks/{}" ws id task-id)
+             old (j/object "Clockify" (get* url))
+             fields (select-keys old ["assigneeIds" "userGroupIds" "billable" "estimate" "budgetEstimate" "status"])]
+         (request c "PUT" url (json/write-str (assoc fields "name" name)))))
 
      :tasks
      (fn [workspace-id project-id]

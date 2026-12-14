@@ -8,7 +8,7 @@
 (def config {:provider "clockify" :api-key "secret-key" :user-id "u1"
              :workspace-id "w1" :workspace-name "Fake"})
 
-(def projects [{:id "p1" :name "Website" :client-name "Acme" :billable true}
+(def projects [{:id "p1" :name "Website" :client-id "c1" :client-name "Acme" :billable true}
                {:id "p2" :name "Internal" :client-name "" :billable false}])
 
 (def tasks {"p1" [{:id "t1" :name "Design" :project-id "p1"}
@@ -38,6 +38,35 @@
      :workspaces (op :workspaces (fn [] [{:id "w1" :name "Fake"}]))
      :projects (op :projects (fn [_] (:projects @state)))
      :tasks (op :tasks (fn [_ project-id] (get-in @state [:tasks project-id] [])))
+     :create-project (op :create-project
+                         (fn [_ name client]
+                           (let [p {:id (str "p" (:next-id @state)) :name name :color "#224466"
+                                    :client-id (:id client) :client-name (if (seq (:id client)) (:name client) "")}]
+                             (swap! state #(-> % (update :next-id inc) (update :projects conj p)))
+                             p)))
+     :clients (op :clients (fn [_] [{:id "c1" :name "Acme"}]))
+     :project-estimate (op :project-estimate
+                           (fn [_ id] (get-in @state [:estimates id] 0)))
+     :project-page (op :project-page
+                       (fn [_ _ id size page]
+                         (->> (vals (:entries @state)) (filter #(= id (:project-id %)))
+                              (drop (* (dec page) size)) (take size) vec)))
+     :create-task (op :create-task
+                      (fn [_ id name]
+                        (let [t {:id (str "t" (:next-id @state)) :project-id id :name name}]
+                          (swap! state #(-> % (update :next-id inc) (update-in [:tasks id] (fnil conj []) t)))
+                          t)))
+     :rename-task (op :rename-task
+                                                     (fn [_ id tid name]
+                                                       (swap! state update-in [:tasks id]
+                                                              #(mapv (fn [t] (if (= tid (:id t)) (assoc t :name name) t)) %))))
+     :update-project (op :update-project
+                         (fn [_ id {:keys [client-id estimate] :as changes}]
+                           (let [fields (cond-> (dissoc changes :estimate)
+                                          client-id (assoc :client-name (if (= client-id "c1") "Acme" "")))]
+                             (swap! state update :projects
+                                    #(mapv (fn [p] (if (= id (:id p)) (merge p fields) p)) %))
+                             (when estimate (swap! state assoc-in [:estimates id] estimate)))))
      :recent-entries (op :recent-entries (fn [_ _ limit] (vec (take limit (vals (:entries @state))))))
      :entry (op :entry (fn [_ id] (or (get-in @state [:entries id])
                                       (throw (ex-info "Fake API returned status 404 Not Found" {})))))

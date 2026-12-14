@@ -1,0 +1,213 @@
+(ns jktt.projects
+  "Project browser. Reads and writes run off the GUI thread."
+  (:require [clojure.string :as str]
+            [cljn-qt.core :as qt]
+            [cljn-qt.native :as native]
+            [cljn-qt.task :as task]
+            [cljn-qt.ui :as ui]
+            [jktt.app :as app]
+            [jktt.chrono :as chrono]
+            [jktt.domain :as d]
+            [jktt.project-form :as project-form]
+            [jktt.tracker :as tracker]
+            [jktt.view-model :as vm])
+  (:include "cljn_qt/typed.hpp"))
+
+(defn- scroll! [area view]
+  (let [rows (ui/mount! nil view)]
+    (native/with [scroll QScrollArea area contents QWidget (ui/root rows)]
+      (cpp/.setWidget scroll contents) nil)
+    rows))
+
+(defn- settings-view []
+  [:QWidget {:layout :vbox}
+   [:QLabel {:text "Project name"}]
+   [:QLineEdit {:id :name :object-name "project-name"}]
+   [:QLabel {:text "Color"}]
+   [:QLineEdit {:id :color :object-name "project-color" :placeholder-text "#RRGGBB"}]
+   [:QLabel {:text "Client"}]
+   [:QComboBox {:id :client :object-name "project-client"}]
+   [:QLabel {:text "Hour estimate"}]
+   [:QDoubleSpinBox {:id :estimate :object-name "project-estimate" :suffix " hours"
+                     :maximum 1000000.0 :single-step 0.25 :keyboard-tracking false}]
+   [:QWidget {:layout :hbox}
+    [:QWidget {:stretch 1}]
+    [:QPushButton {:id :save :object-name "save-project" :text "Save settings"}]]
+   [:QWidget {:stretch 1}]])
+
+(defn- widgets! []
+  (let [{:keys [root ids]}
+        (ui/build [:QWidget {:layout [:hbox {:margins 0}]}
+                   [:QGroupBox {:id :browser :layout :vbox :title "Projects" :stretch 1}]
+                   [:QWidget {:layout [:vbox {:margins 0}] :stretch 2}
+                    [:QLabel {:id :title :text "Select a project" :text-format :plain-text}]
+                    [:QTabWidget {:id :tabs :object-name "project-tabs" :stretch 1 :enabled false}]
+                    [:QLabel {:id :message :object-name "project-message" :text-format :plain-text :word-wrap true}]]])
+        tasks (ui/build [:QWidget {:layout :vbox}
+                         [:QWidget {:layout [:hbox {:margins 0}]}
+                          [:QLineEdit {:id :new-task :object-name "new-task" :stretch 1
+                                       :placeholder-text "New task name"}]
+                          [:QPushButton {:id :add-task :object-name "add-task" :text "Add task"}]]
+                         [:QScrollArea {:id :tasks :widget-resizable true :stretch 1}]])
+        status (qt/make :QScrollArea {:widget-resizable true})
+        settings (ui/build (settings-view))]
+    (native/with [tabs QTabWidget (:tabs ids) names QWidget (:root tasks) times QWidget status
+                  prefs QWidget (:root settings)]
+      (cpp/.addTab tabs names (cpp/jqt.conv.to_qstring "Tasks"))
+      (cpp/.addTab tabs times (cpp/jqt.conv.to_qstring "Status"))
+      (cpp/.addTab tabs prefs (cpp/jqt.conv.to_qstring "Settings"))
+      nil)
+    (merge ids (:ids settings) (:ids tasks) {:root root :status status})))
+
+(defn- task-list [tasks rename!]
+  [:QWidget {:layout :vbox}
+   (if (seq tasks)
+     (for [{:keys [id name global]} tasks]
+       (let [field (str "project-task-" id)]
+         [:QWidget {:key id :layout [:hbox {:margins 0}]}
+          [:QLineEdit {:object-name field :text name :stretch 1 :on {:return-pressed #(rename! id field)}}]
+          (when global [:QLabel {:text "Global activity" :tool-tip "Renaming affects every project"}])
+          [:QPushButton {:object-name (str "save-task-" id) :text "Save" :on {:clicked #(rename! id field)}}]]))
+     [:QLabel {:text "No tasks."}])
+   [:QWidget {:stretch 1}]])
+
+(defn- status-view [{:keys [tasks totals project time-error]} running now]
+  (let [times (if (and totals running (= (:id project) (:project-id running)))
+                (update totals (or (:task-id running) "") (fnil + 0) (d/elapsed running now))
+                totals)
+        names (into {"" "No task"} (map (juxt :id :name) tasks))]
+    [:QWidget {:layout :vbox}
+     (if times
+       [:QWidget {:key :totals :layout :vbox}
+        [:QLabel {:object-name "project-total" :text (str "Total   " (chrono/format-clock (reduce + 0 (vals times))))}]
+        [:QGroupBox {:title "My time by task" :layout :vbox}
+         (for [[id ms] (sort-by val > (merge (zipmap (map :id tasks) (repeat 0)) times))]
+           [:QWidget {:key (str "time-" id) :layout :hbox}
+            [:QLabel {:text (get names id (str "Task " id)) :text-format :plain-text :stretch 1}]
+            [:QLabel {:object-name (str "task-time-" id) :text (chrono/format-clock ms)}]])]]
+       [:QLabel {:key :loading :text (or time-error "Loading project time…") :text-format :plain-text}])
+     [:QWidget {:stretch 1}]]))
+
+(defn- fields [ids clients]
+  {:name (str/trim (qt/get (:name ids) :text)) :color (str/trim (qt/get (:color ids) :text))
+   :client-id (:id (nth clients (qt/get (:client ids) :current-index) nil))
+   :estimate (long (+ 0.5 (* 3600 (qt/get (:estimate ids) :value))))})
+
+(defn- populate! [ids project {:keys [clients estimate] :as details}]
+  (let [cid (or (not-empty (:client-id project))
+                (:id (first (filter #(= (:name %) (:client-name project)) clients))) "")
+        clients (cond-> (vec clients)
+                  (not (some #(= cid (:id %)) clients))
+                  (conj {:id cid :name (or (not-empty (:client-name project)) cid)}))]
+    (qt/set! (:name ids) :text (:name project))
+    (qt/set! (:color ids) :text (or (:color project) ""))
+    (qt/set-items! (:client ids) (mapv :name clients))
+    (qt/set! (:client ids) :current-index (vm/index-of clients cid))
+    (qt/set! (:estimate ids) :value (/ (double estimate) 3600.0))
+    (assoc details :project project :clients clients :initial (fields ids clients))))
+
+(defn mount! [{:keys [svc state owner] :as ctx}]
+  (let [ids (widgets!)
+        model (atom {})
+        projects (atom [])
+        lookup (task/latest)
+        history (task/latest)
+        message! #(qt/set! (:message ids) :text %)
+        error! #(message! (ex-message %))
+        status (scroll! (:status ids) #(status-view @model (get-in @state [:snapshot :running])
+                                                    ((get-in svc [:clock :now]))))
+        save! (fn [work done]
+                (qt/set! (:root ids) :enabled false)
+                (message! "Saving…")
+                (task/start! (fn [_] (work))
+                             {:owner owner :on-done (fn [result] (done result) (message! "Saved."))
+                              :on-error error! :on-finished (fn [_] (qt/set! (:root ids) :enabled true))}))
+        rename! (fn [tid field]
+                  (let [pid (get-in @model [:project :id])
+                        name (str/trim (qt/get (qt/find (:tasks ids) field) :text))
+                        rename (fn [items] (mapv #(if (= tid (:id %)) (assoc % :name name) %) items))]
+                    (save! #(app/rename-task svc pid tid name)
+                           (fn [_]
+                             (swap! model update :tasks rename)
+                             (qt/set! (qt/find (:tasks ids) field) :text name)
+                             (when (or (= pid (get-in @state [:form :project-id]))
+                                       (some #(and (= tid (:id %)) (:global %)) (:tasks @model)))
+                               (swap! state update-in [:tasks :items] rename))))))
+        tasks (scroll! (:tasks ids) #(task-list (:tasks @model) rename!))
+        add! (fn []
+               (let [pid (get-in @model [:project :id])
+                     name (qt/get (:new-task ids) :text)]
+                 (save! #(app/create-task svc pid name)
+                        (fn [item]
+                          (swap! model update :tasks conj item)
+                          (ui/render! tasks)
+                          (qt/set! (:new-task ids) :text "")
+                          (when (= pid (get-in @state [:form :project-id]))
+                            (swap! state update-in [:tasks :items] conj item))))))
+        show-time! (fn []
+                     (when-let [id (get-in @model [:project :id])]
+                       (swap! model dissoc :totals :time-error)
+                       (ui/render! status)
+                       (task/run! history (fn [_] (app/project-time svc id))
+                                  {:owner owner
+                                   :on-error (fn [e] (swap! model assoc :time-error (ex-message e)) (ui/render! status))
+                                   :on-done (fn [times] (swap! model assoc :totals times) (ui/render! status))})))
+        select! (fn [project]
+                  (when-let [pending @history] (task/cancel! pending))
+                  (reset! model {})
+                  (qt/set! (:new-task ids) :text "")
+                  (ui/render! tasks)
+                  (qt/set! (:tabs ids) :enabled false)
+                  (qt/set! (:tabs ids) :current-index 0)
+                  (qt/set! (:title ids) :text (:name project))
+                  (message! "Loading project…")
+                  (task/run! lookup (fn [_] (app/project-details svc (:id project)))
+                             {:owner owner :on-error error!
+                              :on-done (fn [details]
+                                         (reset! model (populate! ids project details))
+                                         (ui/render! tasks)
+                                         (qt/set! (:tabs ids) :enabled true)
+                                         (message! ""))}))
+        create-form (project-form/mount! ctx "projects"
+                                         (fn [project]
+                                           (tracker/project-created! ctx project false)
+                                           (select! project)))
+        list-area (qt/make :QScrollArea {:widget-resizable true})
+        listing (scroll! list-area
+                         (fn []
+                           [:QWidget {:layout :vbox}
+                            (if (seq @projects)
+                              (for [{:keys [id name client-name] :as project} @projects]
+                                [:QPushButton {:key id :object-name (str "project-" id)
+                                               :text (str name (when (seq client-name) (str "\n" client-name)))
+                                               :on {:clicked #(select! project)}}])
+                              [:QLabel {:text "No projects."}])
+                            [:QWidget {:stretch 1}]]))]
+    (qt/add! (:browser ids) (:root create-form))
+    (qt/add! (:browser ids) list-area {:stretch 1})
+    (qt/on! (:add-task ids) :clicked add!)
+    (qt/on! (:new-task ids) :return-pressed add!)
+    (qt/on! (:tabs ids) :current-changed (fn [i] (when (= i 1) (show-time!))))
+    (qt/on! (:save ids) :clicked
+            (fn []
+              (let [{:keys [project clients initial]} @model
+                    values (fields ids clients)
+                    changes (into {} (remove (fn [[k v]] (= v (get initial k))) values))]
+                (when (seq changes)
+                  (save! #(do (app/update-project svc (:id project) changes) (app/projects svc))
+                         (fn [items]
+                           (let [updated (first (filter #(= (:id %) (:id project)) items))]
+                             (swap! state assoc-in [:snapshot :projects] items)
+                             (swap! model assoc :project updated :initial values)
+                             (qt/set! (:title ids) :text (:name updated)))))))))
+    {:root (:root ids)
+     :refresh! (fn []
+                 (let [items (get-in @state [:snapshot :projects])]
+                   (when (not= items @projects)
+                     (reset! projects items)
+                     (ui/render! listing)))
+                 (when (and (qt/get (:status ids) :visible) (:totals @model))
+                   (ui/render! status)))
+     :on-open! (fn []
+                 ((:load! create-form))
+                 (when (= 1 (qt/get (:tabs ids) :current-index)) (show-time!)))}))

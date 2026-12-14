@@ -1,0 +1,48 @@
+(ns jktt.task-dialog
+  (:require [clojure.string :as str]
+            [cljn-qt.core :as qt]
+            [cljn-qt.native :as native]
+            [cljn-qt.ui :as ui])
+  (:include "cljn_qt/typed.hpp" "QDialog"))
+
+(native/defctor QDialog [QWidget*])
+
+(defn open! [parent project-name create!]
+  (let [dialog (native/make QDialog parent)
+        _ (cpp/jqt.set_layout dialog "vbox")
+        {:keys [ids]}
+        (ui/build [:QWidget {:id :body :layout :vbox}
+                   [:QLabel {:text (str "Add task to " project-name) :text-format :plain-text}]
+                   [:QLineEdit {:id :name :object-name "tracker-new-task" :placeholder-text "New task name"}]
+                   [:QLabel {:id :error :object-name "tracker-task-error" :word-wrap true :text-format :plain-text}]
+                   [:QWidget {:layout :hbox}
+                    [:QWidget {:stretch 1}]
+                    [:QPushButton {:id :cancel :object-name "tracker-task-cancel" :text "Cancel"}]
+                    [:QPushButton {:id :add :object-name "tracker-task-create" :text "Add task"}]]]
+                  dialog)
+        pending (atom false)
+        submit! (fn []
+                  (when-not @pending
+                    (let [name (str/trim (qt/get (:name ids) :text))]
+                      (if (str/blank? name)
+                        (qt/set! (:error ids) :text "Task name is required")
+                        (do
+                          (reset! pending true)
+                          (qt/set! (:body ids) :enabled false)
+                          (qt/set! (:error ids) :text "Creating task…")
+                          (create! name
+                                   (fn [error]
+                                     (when (qt/alive? dialog)
+                                       (if error
+                                         (do (reset! pending false)
+                                             (qt/set! (:error ids) :text error)
+                                             (qt/set! (:body ids) :enabled true))
+                                         (qt/invoke! dialog :accept))))))))))]
+    (qt/set! dialog {:object-name "tracker-task-dialog" :window-title "Add task"
+                     :minimum-width 420})
+    (qt/on! (:name ids) :return-pressed submit!)
+    (qt/on! (:add ids) :clicked submit!)
+    (qt/on! (:cancel ids) :clicked #(qt/invoke! dialog :reject))
+    (native/with [box QDialog dialog]
+      (cpp/.setAttribute box cpp/Qt.WA_DeleteOnClose)
+      (cpp/.open box) nil)))

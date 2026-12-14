@@ -5,6 +5,7 @@
   (:require [clojure.string :as str]
             [jktt.automation :as a]
             [cljn-qt.core :as qt]
+            [cljn-qt.test :as qt-test]
             [cljn-qt.ui :as ui]
             [jktt.app :as app]
             [jktt.chrono :as chrono]
@@ -68,7 +69,9 @@
        [(wait "the first snapshot" (fn [] (a/exists? "continue-a")))
         (fn [] (check "entries shown" ["late" "early"] [(a/text "title-b") (a/text "title-a")]))
         (fn [] (check "idle" ["Start" "00:00:00" ""] [(a/text "start-stop") (a/text "elapsed") (a/text "status")]))
-        (fn [] (check "projects offered" "No project" (a/text "project")))
+        (fn [] (check "projects offered" "No project" (a/text "project"))
+          (check "adding a task requires a project" false
+                 (qt/get (qt/find (:owner @tracker/current) "tracker-add-task") :enabled)))
         (fn [] (a/screenshot! "target/screenshots/idle.png"))
 
         ;; No queued result can be delivered until this GUI turn ends.
@@ -78,10 +81,15 @@
                       [(a/text "project") (a/text "task") (:tasks @(:state @tracker/current))]))
         (fn [] (reset! rows-before (ui/stats (tracker/part @tracker/current :rows))))
         (fn [] (a/type! "description" "GUI work"))
-        (fn [] (a/click! "show-statistics")
-          (check "statistics selected" [false true 1]
-                 [(a/checked? "show-tracker") (a/checked? "show-statistics")
-                  (qt/get (qt/find (:owner @tracker/current) "pages") :current-index)]))
+        (fn [] (check "typing leaves the entry rows alone" (:renders @rows-before)
+                      (:renders (ui/stats (tracker/part @tracker/current :rows)))))
+        (fn [] (a/click! "show-reports")
+          (let [win (:owner @tracker/current)]
+            (check "reports opens to statistics" [false true 1 0 true]
+                   [(a/checked? "show-tracker") (a/checked? "show-reports")
+                    (qt/get (qt/find win "pages") :current-index)
+                    (qt/get (qt/find win "report-tabs") :current-index)
+                    (qt/get (qt/find win "week-total") :visible)])))
         (fn [] (check "weekly total" "Total   01:30:00" (a/text "week-total"))
           (a/click! "expand-Acme"))
         (wait "client details" (fn [] (a/exists? "details-Acme")))
@@ -89,10 +97,10 @@
           (a/click! "show-settings")
           (a/toggle! "target-enabled")
           (qt/set! (qt/find (:owner @tracker/current) "target-hours") :value 7.5)
-          (a/click! "show-statistics"))
+          (a/click! "show-reports"))
         (fn [] (check "custom daily target" "Daily target   7:30" (a/text "week-goal"))
           (a/screenshot! "target/screenshots/statistics.png"))
-        (fn [] (a/click! "show-settings") (a/toggle! "target-enabled") (a/click! "show-statistics")
+        (fn [] (a/click! "show-settings") (a/toggle! "target-enabled") (a/click! "show-reports")
           (check "target disabled" "" (a/text "week-goal")))
         (fn [] (check "range selector offers weeks and months"
                       ["This week" "Last week" "This month" "Last month"]
@@ -124,26 +132,65 @@
                   (qt/get (qt/find (:owner @tracker/current) "start-migration") :enabled)]))
         (fn [] (check "switcher buttons have painted icons" [true true true true]
                       (mapv (fn [id] (icons/icon? (qt/find (:owner @tracker/current) id)))
-                            ["show-tracker" "show-statistics" "show-reports" "show-settings"])))
+                            ["show-tracker" "show-reports" "show-projects" "show-settings"])))
         (fn [] (check "switcher buttons share one size" 1
                       (count (set (map (fn [id] (qt/get (qt/find (:owner @tracker/current) id) :size))
-                                       ["show-tracker" "show-statistics" "show-reports" "show-settings"])))))
+                                       ["show-tracker" "show-reports" "show-projects" "show-settings"])))))
         (fn [] (a/click! "show-reports")
-          (check "reports selected" 2 (qt/get (qt/find (:owner @tracker/current) "pages") :current-index))
+          (a/choose! "range" 1)
+          (qt/set! (qt/find (:owner @tracker/current) "report-tabs") :current-index 1)
+          (check "work items use the Statistics range" "Total   00:00:00" (a/text "reports-total"))
           (check "reports clients" ["Acme" "No client"] (qt/items (qt/find (:owner @tracker/current) "reports-client")))
-          (check "reports this week" "Total   01:00:00" (a/text "reports-total")))
-        (fn [] (a/choose! "reports-range" 1))
-        (fn [] (check "reports last week" "Total   00:00:00" (a/text "reports-total"))
-          (a/choose! "reports-range" 0))
+          (a/choose! "range" 0))
+        (fn [] (check "work items update with the shared range" "Total   01:00:00" (a/text "reports-total")))
         (fn [] (a/choose! "reports-client" 1))
-        (fn [] (check "reports no client" "Total   00:30:00" (a/text "reports-total")))
+        (fn [] (check "reports no client" "Total   00:30:00" (a/text "reports-total"))
+          (a/choose! "range" 3)
+          (qt/set! (qt/find (:owner @tracker/current) "report-tabs") :current-index 0)
+          (check "Statistics uses the Work items range" "Total   00:00:00" (a/text "week-total")))
+        (fn [] (a/click! "show-projects") (a/click! "project-p1"))
+        (wait "project tasks" (fn [] (a/exists? "project-task-t1")))
+        (fn [] (check "project task names" ["Design" "Build"] (mapv a/text ["project-task-t1" "project-task-t2"]))
+          (a/type! "project-task-t1" "Design review") (a/click! "save-task-t1"))
+        (wait "inline rename" (fn [] (= "Saved." (a/text "project-message"))))
+        (fn [] (check "rename persisted" "Design review" (get-in @state [:tasks "p1" 0 :name]))
+          (a/type! "project-task-t1" "Design") (a/click! "save-task-t1"))
+        (wait "original name restored" (fn [] (= "Saved." (a/text "project-message"))))
+        (fn [] (qt/set! (qt/find (:owner @tracker/current) "project-tabs") :current-index 1))
+        (wait "project totals" (fn [] (a/exists? "project-total")))
+        (fn [] (check "project time by task" ["Total   01:00:00" "01:00:00" "00:00:00"]
+                      (mapv a/text ["project-total" "task-time-t1" "task-time-t2"]))
+          (qt/set! (qt/find (:owner @tracker/current) "project-tabs") :current-index 2)
+          (a/type! "project-color" "blue") (a/click! "save-project"))
+        (wait "color error" (fn [] (= "Enter a color as #RRGGBB" (a/text "project-message"))))
+        (fn [] (a/type! "project-color" "#224466")
+          (a/type! "project-name" "New website")
+          (a/choose! "project-client" 0)
+          (qt/set! (qt/find (:owner @tracker/current) "project-estimate") :value 4.5)
+          (a/click! "save-project"))
+        (wait "saved project" (fn [] (= "Saved." (a/text "project-message"))))
+        (fn [] (check "project color and estimate persisted" ["#224466" 16200]
+                      [(get-in @state [:projects 0 :color]) (get-in @state [:estimates "p1"])])
+          (a/click! "project-p2") (a/click! "project-p1"))
+        (wait "reopened project" (fn [] (a/exists? "project-task-t1")))
+        (fn [] (qt/set! (qt/find (:owner @tracker/current) "project-tabs") :current-index 2)
+          (check "project name and client persisted" ["New website" "No client"]
+                 [(a/text "project-name") (qt/get (qt/find (:owner @tracker/current) "project-client") :current-text)])
+          (a/type! "project-name" "Website") (a/choose! "project-client" 1) (a/click! "save-project"))
+        (wait "restored project" (fn [] (= "Saved." (a/text "project-message"))))
+        (fn [] (a/click! "project-p2"))
+        (wait "empty project" (fn [] (= "" (a/text "project-message"))))
+        (fn [] (a/type! "new-task" "   ") (a/click! "add-task"))
+        (wait "blank task rejected" (fn [] (= "Task name is required" (a/text "project-message"))))
+        (fn [] (a/type! "new-task" "  Review  ") (a/click! "add-task"))
+        (wait "new task row" (fn [] (a/exists? "project-task-t100")))
+        (fn [] (check "created in selected project" ["Review" "" "p2"]
+                      [(a/text "project-task-t100") (a/text "new-task") (get-in @state [:tasks "p2" 0 :project-id])]))
         (fn [] (a/click! "show-tracker")
           (check "tracker retains draft" [true false 0 "GUI work"]
-                 [(a/checked? "show-tracker") (a/checked? "show-statistics")
+                 [(a/checked? "show-tracker") (a/checked? "show-reports")
                   (qt/get (qt/find (:owner @tracker/current) "pages") :current-index)
                   (a/text "description")]))
-        (fn [] (check "typing leaves the entry rows alone" (:renders @rows-before)
-                      (:renders (ui/stats (tracker/part @tracker/current :rows)))))
         (fn [] (a/click! "edit-a")
           (check "edit completed entry" ["2026-01-02 08:00:00" "2026-01-02 09:00:00" "01:00:00"]
                  (mapv a/text ["edit-start" "edit-end" "edit-duration"]))
@@ -195,6 +242,22 @@
                       ["GUI work" "p1" "t2" true]
                       ((juxt :description :project-id :task-id :billable) (running state))))
 
+        (fn [] (a/click! "tracker-add-task")
+          (a/type! "tracker-new-task" "Discard me")
+          (qt-test/key! (qt/find (:owner @tracker/current) "tracker-new-task") :escape))
+        (wait "Escape cancels add-task" (fn [] (not (a/exists? "tracker-new-task"))))
+        (fn [] (check "cancel did not create a task" ["Design" "Build"] (mapv :name (get-in @state [:tasks "p1"])))
+          (swap! state assoc-in [:failures :create-task] "unavailable")
+          (a/click! "tracker-add-task") (a/type! "tracker-new-task" "Test review")
+          (a/click! "tracker-task-create"))
+        (wait "creation failure stays in dialog" (fn [] (= "create task: unavailable" (a/text "tracker-task-error"))))
+        (fn [] (check "failed task name retained" "Test review" (a/text "tracker-new-task"))
+          (swap! state update :failures dissoc :create-task)
+          (qt-test/key! (qt/find (:owner @tracker/current) "tracker-new-task") :return))
+        (wait "new task selected in tracker" (fn [] (= "Test review" (a/text "task"))))
+        (fn [] (check "adding a task leaves the timer and draft intact" ["t2" "Stop" "GUI work" true]
+                      [(:task-id (running state)) (a/text "start-stop") (a/text "description") (a/checked? "billable")])
+          (a/choose! "task" 2))
         (fn [] (swap! state assoc-in [:failures :tasks] "unavailable") (a/click! "refresh"))
         (wait "the task lookup error" (status-is "Error: load tasks: unavailable"))
         (fn [] (check "selection survives lookup failure" "Task t2" (a/text "task")))
@@ -326,7 +389,25 @@
         (fn [] (a/type! "description" "edited after rebuild") (a/click! "start-stop"))
         (wait "the new window still confirms" (fn [] (some? (confirm/current))))
         (fn [] (a/click-in! (confirm/current) "stop-discard"))
-        (wait "the stop after rebuild" (status-is "Stopping timer complete."))]
+        (wait "the stop after rebuild" (status-is "Stopping timer complete."))
+        (fn [] (a/type! "description" "Project creation draft") (a/click! "tracker-add-project"))
+        (wait "tracker project clients" (fn [] (qt/get (qt/find (:owner @tracker/current) "tracker-create-project") :enabled)))
+        (fn [] (a/type! "tracker-new-project" "Tracker project")
+          (a/choose! "tracker-new-project-client" 1)
+          (qt-test/key! (qt/find (:owner @tracker/current) "tracker-new-project") :return))
+        (wait "created project selected" (fn [] (= "Tracker project (Acme)" (a/text "project"))))
+        (fn [] (check "tracker creation keeps draft and timer state" ["Project creation draft" "Start"]
+                      [(a/text "description") (a/text "start-stop")])
+          (a/click! "show-projects"))
+        (wait "inline project clients" (fn [] (qt/get (qt/find (:owner @tracker/current) "projects-create-project") :enabled)))
+        (fn [] (a/click! "projects-create-project")
+          (check "blank project name rejected" "Project name is required" (a/text "projects-project-create-message"))
+          (a/type! "projects-new-project" "Inline project") (a/click! "projects-create-project"))
+        (wait "inline project details opened" (fn [] (= "Inline project" (a/text "project-name"))))
+        (fn [] (check "both projects persisted" ["Tracker project" "Inline project"]
+                      (mapv :name (take-last 2 (:projects @state))))
+          (a/click! "show-tracker")
+          (check "inline creation leaves tracker selection intact" "Tracker project (Acme)" (a/text "project")))]
        0)))
   (let [{:keys [pass fail]} @results]
     (println "----")

@@ -1,0 +1,90 @@
+(ns jktt.project-form
+  "Project creation controls shared by the tracker dialog and Projects page."
+  (:require [clojure.string :as str]
+            [cljn-qt.core :as qt]
+            [cljn-qt.native :as native]
+            [cljn-qt.task :as task]
+            [cljn-qt.ui :as ui]
+            [jktt.app :as app]
+            [jktt.domain :as d]
+            [jktt.tracker :as tracker])
+  (:include "cljn_qt/typed.hpp" "QDialog"))
+
+(native/defctor QDialog [QWidget*])
+
+(defn mount! [{:keys [svc] :as ctx} prefix created! & [cancel!]]
+  (let [add-button [:QPushButton {:id :add :object-name (str prefix "-create-project") :text "Add project"}]
+        message [:QLabel {:id :message :object-name (str prefix "-project-create-message")
+                          :word-wrap true :text-format :plain-text}]
+        kimai? (= d/kimai (d/provider-name (app/config svc)))
+        {:keys [root ids]}
+        (ui/build [:QWidget {:layout (if cancel! :vbox [:vbox {:margins 0}])}
+                   [:QLineEdit {:id :name :object-name (str prefix "-new-project") :placeholder-text "New project name"}]
+                   [:QComboBox {:id :client :object-name (str prefix "-new-project-client")
+                                :accessible-name (if kimai? "Customer" "Client") :enabled false}]
+                   (if cancel!
+                     (list message
+                           [:QWidget {:layout :hbox}
+                            [:QWidget {:stretch 1}]
+                            [:QPushButton {:object-name "tracker-project-cancel" :text "Cancel"
+                                           :on {:clicked cancel!}}]
+                            add-button])
+                     (list add-button message))])
+        clients (atom nil)
+        message! #(qt/set! (:message ids) :text %)
+        load! (fn []
+                (when (nil? @clients)
+                  (reset! clients :loading)
+                  (qt/set! (:add ids) :enabled false)
+                  (message! "Loading clients…")
+                  (task/start! (fn [_] (app/project-clients svc))
+                               {:owner root
+                                :on-done (fn [items]
+                                           (reset! clients items)
+                                           (qt/set-items! (:client ids) (mapv :name items))
+                                           (qt/set! (:client ids) :enabled (boolean (seq items)))
+                                           (qt/set! (:add ids) :enabled (boolean (seq items)))
+                                           (message! (if (seq items) "" "Create a customer in Kimai first.")))
+                                :on-error (fn [e]
+                                            (reset! clients nil)
+                                            (qt/set! (:add ids) :enabled true)
+                                            (message! (str (ex-message e) " Click Add project to retry.")))})))
+        submit! (fn []
+                  (let [name (str/trim (qt/get (:name ids) :text))
+                        items @clients]
+                    (cond
+                      (nil? items) (load!)
+                      (not (seq (when (vector? items) items))) nil
+                      (str/blank? name) (message! "Project name is required")
+                      :else
+                      (let [client (nth items (qt/get (:client ids) :current-index) nil)]
+                        (qt/set! root :enabled false)
+                        (message! "Creating project…")
+                        (tracker/create-project! ctx name client
+                                                 (fn [project error]
+                                                   (when (qt/alive? root)
+                                                     (qt/set! root :enabled true)
+                                                     (message! (or error "Project created."))
+                                                     (when-not error
+                                                       (qt/set! (:name ids) :text "")))
+                                                   (when project (created! project))))))))]
+    (qt/on! (:name ids) :return-pressed submit!)
+    (qt/on! (:add ids) :clicked submit!)
+    {:root root :load! load!}))
+
+(defn open! [{:keys [owner] :as ctx} created!]
+  (let [dialog (native/make QDialog owner)
+        _ (cpp/jqt.set_layout dialog "vbox")
+        {:keys [root load!]}
+        (mount! ctx "tracker" (fn [project]
+                               (let [open? (and (qt/alive? dialog) (qt/get dialog :visible))]
+                                 (created! project open?)
+                                 (when open? (qt/invoke! dialog :accept))))
+                #(qt/invoke! dialog :reject))]
+    (qt/set! dialog {:window-title "Add project" :object-name "tracker-project-dialog"
+                     :minimum-width 420})
+    (qt/add! dialog root)
+    (native/with [box QDialog dialog]
+      (cpp/.setAttribute box cpp/Qt.WA_DeleteOnClose)
+      (cpp/.open box) nil)
+    (load!)))

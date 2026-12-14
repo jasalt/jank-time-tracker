@@ -16,7 +16,10 @@
             [jktt.statistics :as statistics]
             [jktt.icons :as icons]
             [jktt.log :as log]
+            [jktt.project-form :as project-form]
+            [jktt.projects :as projects]
             [jktt.reports :as reports]
+            [jktt.task-dialog :as task-dialog]
             [jktt.tracker :as t]
             [jktt.view-model :as vm])
   (:include "cstdlib" "cljn_qt/typed.hpp" "QFont"))
@@ -28,7 +31,7 @@
 
 (defn part
   "A widget handle or helper created after ctx (see setup!): :mount :rows
-  :stats :completion."
+  :reports :projects :completion."
   [ctx k]
   (get @(:parts ctx) k))
 
@@ -41,7 +44,10 @@
         c (vm/controls running busy (boolean (seq (:project-id form))))
         projects (vm/project-options (:projects snapshot))
         task-opts (vm/task-options (:items tasks) (:task-id form))
-        loading (:loading tasks)]
+        loading (:loading tasks)
+        project-id (:project-id form)
+        project (first (filter #(= project-id (:id %)) (:projects snapshot)))
+        can-add? (and (not loading) (:task-enabled c))]
     [:QWidget {:layout [:vbox {:spacing 0 :margins 0}]}
      [:QGroupBox {:layout :vbox}
       [:QLabel {:text "What are you working on?"}]
@@ -55,12 +61,21 @@
                     :items (mapv :label projects)
                     :current-index (vm/index-of projects (:project-id form))
                     :on {:activated #(t/project-selected! ctx %)}}]
+       [:QPushButton {:object-name "tracker-add-project" :text "+" :accessible-name "Add project"
+                      :maximum-width 32 :enabled (:inputs-enabled c) :tool-tip "Add project"
+                      :on {:clicked #(project-form/open! ctx (fn [project select?]
+                                                              (t/project-created! ctx project select?)))}}]
        [:QLabel {:text "Task / activity"}]
        [:QComboBox {:object-name "task" :stretch 1
                     :enabled (and (not loading) (:task-enabled c))
                     :items (if loading [vm/loading-tasks] (mapv :label task-opts))
                     :current-index (if loading 0 (vm/index-of task-opts (:task-id form)))
-                    :on {:activated #(t/task-selected! ctx %)}}]]
+                    :on {:activated #(t/task-selected! ctx %)}}]
+       [:QPushButton {:object-name "tracker-add-task" :text "+" :accessible-name "Add task"
+                      :maximum-width 32 :enabled can-add?
+                      :tool-tip (if (seq project-id) "Add task" "Select a project to add a task")
+                      :on {:clicked #(task-dialog/open! (:owner ctx) (or (:name project) project-id)
+                                                        (fn [name done] (t/create-task! ctx project-id name done)))}}]]
       [:QCheckBox {:object-name "billable" :text "Billable" :checked (boolean (:billable form))
                    :enabled (:inputs-enabled c) :on {"clicked(bool)" #(t/set-billable! ctx %)}}]
       [:QWidget {:layout :hbox}
@@ -94,8 +109,8 @@
      [:QWidget {:stretch 1}]]))
 
 (defn- clock! [{:keys [svc state] :as ctx}]
-  (let [stats (part ctx :stats)]
-    (when (qt/get (:root stats) :visible) ((:refresh! stats))))
+  ((:refresh! (part ctx :reports)))
+  (when-let [page (part ctx :projects)] ((:refresh! page)))
   (let [{:keys [entries history running]} (:snapshot @state)
         now ((get-in svc [:clock :now])) zone (get-in svc [:clock :zone])
         ids (ui/ids (part ctx :mount))]
@@ -127,7 +142,34 @@
     (qt/invoke! timer :start)
     timer))
 
-(defn- add-pages! [win tracker-root stats settings-root reports]
+(defn- mount-reports! [ctx target-ms]
+  (let [range-index (atom 0)
+        selected-range #(nth vm/ranges @range-index)
+        stats (statistics/mount! ctx target-ms selected-range)
+        work (reports/mount! ctx selected-range)
+        {:keys [root ids]}
+        (ui/build [:QWidget {:layout [:vbox {:margins 0}]}
+                   [:QWidget {:layout [:hbox {:margins 0}]}
+                    [:QWidget {:stretch 1}]
+                    [:QLabel {:text "Range"}]
+                    [:QComboBox {:id :range :object-name "range" :accessible-name "Date range"
+                                 :items (mapv :label vm/ranges)}]]
+                   [:QTabWidget {:id :tabs :object-name "report-tabs" :stretch 1}]])
+        tabs (:tabs ids)
+        refresh! (fn []
+                   (when (qt/get root :visible)
+                     ((:refresh! (if (= 0 (qt/get tabs :current-index)) stats work)))))]
+    (native/with [tab-widget QTabWidget tabs overview QWidget (:root stats)
+                  items QWidget (:root work)]
+                 (cpp/.addTab tab-widget overview (cpp/jqt.conv.to_qstring "Statistics"))
+                 (cpp/.addTab tab-widget items (cpp/jqt.conv.to_qstring "Work items"))
+                 nil)
+    (qt/on! tabs :current-changed (fn [_] (refresh!)))
+    (qt/on! (:range ids) :current-index-changed
+            (fn [index] (reset! range-index index) (refresh!)))
+    {:root root :refresh! refresh!}))
+
+(defn- add-pages! [win tracker-root reports projects settings-root]
   (let [pages (qt/make :QStackedWidget {:object-name "pages"})
         tab (fn [id text index]
               [:QPushButton {:id id :object-name (name id) :text text :auto-exclusive true
@@ -136,15 +178,14 @@
     (let [{:keys [ids]} (ui/build [:QWidget {:layout [:hbox {:margins 0 :spacing 0}]}
                                    [:QWidget {:stretch 1}]
                                    (tab :show-tracker "Time Tracker" 0)
-                                   (tab :show-statistics "Statistics" 1)
-                                   (tab :show-reports "Reports" 2)
+                                   (tab :show-reports "Reports" 1)
+                                   (tab :show-projects "Projects" 2)
                                    (tab :show-settings "Settings" 3)
                                    [:QWidget {:stretch 1}]] win)]
       ;; Painted icons, not symbol characters: those fell back to a colour
       ;; emoji font on some systems and made their buttons taller.
-      (doseq [[id kind] {:show-tracker :tracker :show-statistics :statistics
-                         :show-reports :reports
-                         :show-settings :settings}]
+      (doseq [[id kind] {:show-tracker :tracker :show-reports :reports
+                         :show-projects :projects :show-settings :settings}]
         (icons/install! (ids id) kind))
       ;; Equal segments: Qt pads short labels to an 80px minimum, so
       ;; shorter labels otherwise look wider than their text.
@@ -152,15 +193,15 @@
             width (reduce max (map #(:width (qt/get % :size-hint)) buttons))]
         (doseq [b buttons] (qt/set! b :minimum-width width))))
     (qt/add! win pages {:stretch 1})
-    (qt/on! pages :current-changed (fn [index] (when (= index 1) ((:refresh! stats)))
-                                                (when (= index 2) ((:refresh! reports)))))
+    (qt/on! pages :current-changed (fn [index]
+                                     (when (= index 1) ((:refresh! reports)))
+                                     (when (= index 2) ((:on-open! projects)))))
     (native/with [stack QStackedWidget pages tracker QWidget tracker-root
-                  statistics QWidget (:root stats)
-                  reports QWidget (:root reports)
+                  reports QWidget (:root reports) projects QWidget (:root projects)
                   preferences QWidget settings-root]
       (cpp/.addWidget stack tracker)
-      (cpp/.addWidget stack statistics)
       (cpp/.addWidget stack reports)
+      (cpp/.addWidget stack projects)
       (cpp/.addWidget stack preferences)
       nil)))
 
@@ -198,10 +239,9 @@
         prefs (settings/mount! (:configs svc) (get-in svc [:clock :zone]))
         queued (atom false)]
     (swap! parts assoc :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx)))
-           :stats (statistics/mount! ctx (:target-ms prefs))
-           :reports (reports/mount! ctx))
-    (add-pages! win (ui/root m) (part ctx :stats) (:root prefs)
-                (part ctx :reports))
+           :reports (mount-reports! ctx (:target-ms prefs))
+           :projects (projects/mount! ctx))
+    (add-pages! win (ui/root m) (part ctx :reports) (part ctx :projects) (:root prefs))
     (log/watch-status! (:state ctx))
     (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)
                   elapsed QLabel (:elapsed (ui/ids m))]

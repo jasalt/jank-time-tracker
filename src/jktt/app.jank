@@ -137,6 +137,61 @@
     (let [[b {:keys [workspace-id]}] (session svc)]
       (wrap "load tasks" ((:tasks b) workspace-id project-id)))))
 
+(defn project-clients [svc]
+  (let [[b {:keys [workspace-id provider]}] (session svc)
+        clients (wrap "load clients" ((:clients b) workspace-id))]
+    (into (if (= provider d/kimai) [] [{:id "" :name "No client"}]) clients)))
+
+(defn project-details [svc id]
+  (let [[b {:keys [workspace-id provider]}] (session svc)]
+    (wrap "load project"
+          {:tasks ((:tasks b) workspace-id id)
+           :clients (cond->> ((:clients b) workspace-id)
+                      (not= provider d/kimai) (cons {:id "" :name "No client"}))
+           :estimate ((:project-estimate b) workspace-id id)})))
+
+(defn project-time
+  "All completed time for this user, keyed by task ID. The UI adds the live timer."
+  [svc id]
+  (let [[b {:keys [workspace-id user-id]}] (session svc)]
+    (loop [page 1 seen #{} totals {}]
+      (let [batch (wrap "load project time" ((:project-page b) workspace-id user-id id 100 page))
+            fresh (remove #(contains? seen (:id %)) batch)
+            totals (reduce (fn [m e]
+                             (if (and (= id (:project-id e)) (:end e))
+                               (update m (or (:task-id e) "") (fnil + 0) (d/elapsed e 0))
+                               m)) totals fresh)]
+        (if (= 100 (count batch))
+          (if (seq fresh)
+            (recur (inc page) (into seen (map :id fresh)) totals)
+            (fail! "Provider repeated a page of project time" :api-status))
+          totals)))))
+
+(defn create-project [svc name client]
+  (when (str/blank? name) (fail! "Project name is required" :invalid-input))
+  (let [[b {:keys [workspace-id provider]}] (session svc)]
+    (when (and (= provider d/kimai) (str/blank? (:id client)))
+      (fail! "Kimai requires a customer" :invalid-input))
+    (wrap "create project" ((:create-project b) workspace-id (str/trim name) client))))
+
+(defn create-task [svc project-id name]
+  (when (str/blank? project-id) (fail! "Project is required" :invalid-input))
+  (when (str/blank? name) (fail! "Task name is required" :invalid-input))
+  (let [[b {:keys [workspace-id]}] (session svc)]
+    (wrap "create task" ((:create-task b) workspace-id project-id (str/trim name)))))
+
+(defn rename-task [svc project-id task-id name]
+  (when (str/blank? name) (fail! "Task name is required" :invalid-input))
+  (let [[b {:keys [workspace-id]}] (session svc)]
+    (wrap "rename task" ((:rename-task b) workspace-id project-id task-id (str/trim name)))))
+
+(defn update-project [svc id {:keys [name color] :as changes}]
+  (when (and name (str/blank? name)) (fail! "Project name is required" :invalid-input))
+  (when (and color (not (re-matches #"#[0-9a-fA-F]{6}" color)))
+    (fail! "Enter a color as #RRGGBB" :invalid-input))
+  (let [[b {:keys [workspace-id]}] (session svc)]
+    (wrap "save project" ((:update-project b) workspace-id id changes))))
+
 (defn- validate! [input]
   (when (> (count (or (:description input) "")) 3000)
     (fail! "description must not exceed 3000 characters" :invalid-input))

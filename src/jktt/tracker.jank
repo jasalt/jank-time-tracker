@@ -132,6 +132,51 @@
                    :billable (boolean (:billable project)))
             (load-tasks! ctx id)))))))
 
+(defn create-project!
+  "Serialize project creation with tracker mutations, without reloading the draft."
+  [{:keys [svc state] :as ctx} name client done]
+  (if (:busy @state)
+    (done nil "The tracker is busy. Try again when it finishes.")
+    (do
+      (set-busy! ctx "Creating project…")
+      (background! ctx #(app/create-project svc name client)
+                   (fn [project error]
+                     (if error
+                       (set-error! ctx error)
+                       (swap! state assoc :status "Project created."))
+                     (done project error))))))
+
+(defn project-created!
+  "Add a created project to the tracker without reloading or replacing its draft."
+  [{:keys [state] :as ctx} project select?]
+  (swap! state update-in [:snapshot :projects] conj project)
+  (when select?
+    (let [options (vm/project-options (get-in @state [:snapshot :projects]))]
+      (project-selected! ctx (vm/index-of options (:id project))))))
+
+(defn create-task!
+  "Create a provider task and select it in the draft, without saving the timer.
+  Calls (done error-message) when the request completes."
+  [{:keys [svc state] :as ctx} project-id name done]
+  (let [{:keys [busy form tasks]} @state]
+    (if (or busy (:loading tasks) (not= project-id (:project-id form)))
+      (done "The tracker is busy or the selected project changed.")
+      (do
+        (set-busy! ctx "Creating task…")
+        (background! ctx #(app/create-task svc project-id name)
+                     (fn [item error]
+                       (if error
+                         (set-error! ctx error)
+                         (swap! state
+                                (fn [s]
+                                  (if (= project-id (get-in s [:form :project-id]))
+                                    (-> s
+                                        (assoc :status "Task created.")
+                                        (update-in [:tasks :items] conj item)
+                                        (assoc-in [:form :task-id] (:id item)))
+                                    (assoc s :status "Task created.")))))
+                       (done error)))))))
+
 (defn task-selected!
   "Take the task at `index` of the task options."
   [{:keys [state]} index]

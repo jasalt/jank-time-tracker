@@ -99,6 +99,47 @@
                   :archived (not (j/boolean* m "visible"))}))
              (j/objects "Kimai" (get* "/projects?order=ASC&orderBy=name&visible=1"))))
 
+     :create-project
+     (fn [_ name client]
+       (let [body {"name" name "customer" (numeric-id (:id client) "Kimai customer") "visible" true}
+             m (j/object "Kimai" (request "POST" "/projects" (json/write-str body)))]
+         {:id (j/id (get m "id")) :name (j/string m "name") :workspace-id instance-scope-id
+          :client-id (:id client) :client-name (:name client)
+          :color (j/string m "color") :billable (j/boolean* m "billable")}))
+
+     :clients
+     (fn [_]
+       (mapv (fn [m] {:id (j/id (get m "id")) :name (j/string m "name")})
+             (j/objects "Kimai" (get* "/customers?order=ASC&orderBy=name&visible=1"))))
+
+     :project-estimate
+     (fn [_ id] (j/number (get* (str "/projects/" (http/escape id))) "timeBudget"))
+
+     :project-page
+     (fn [_ _ id size number]
+       (mapv map-timesheet
+             (j/objects "Kimai" (get* (str "/timesheets?project=" (http/escape id)
+                                           "&order=DESC&orderBy=begin&page=" number "&size=" size)))))
+
+     :update-project
+     (fn [_ id {:keys [name color client-id estimate]}]
+       (request "PATCH" (str "/projects/" (http/escape id))
+                (json/write-str (cond-> {}
+                                  name (assoc "name" name)
+                                  color (assoc "color" color)
+                                  client-id (assoc "customer" (numeric-id client-id "Kimai customer"))
+                                  estimate (assoc "timeBudget" (chrono/format-clock (* estimate 1000)))))))
+
+     :create-task
+     (fn [_ id name]
+       (let [body {"name" name "project" (numeric-id id "Kimai project") "visible" true}
+             m (j/object "Kimai" (request "POST" "/activities" (json/write-str body)))]
+         {:id (j/id (get m "id")) :name (j/string m "name") :project-id id :global false :status "ACTIVE"}))
+
+     :rename-task
+     (fn [_ _ task-id name]
+       (request "PATCH" (str "/activities/" (http/escape task-id)) (json/write-str {"name" name})))
+
      :tasks
      (fn [_workspace-id project-id]
        (numeric-id project-id "invalid Kimai project ID")
@@ -110,7 +151,7 @@
                        (when (or (empty? project) (= project project-id))
                          {:id (j/id (get m "id")) :name (j/string m "name")
                           ;; global activities have no project; they were asked for this one
-                          :project-id project-id
+                          :project-id project-id :global (empty? project)
                           :status (if (j/boolean* m "visible") "ACTIVE" "ARCHIVED")}))))
              (j/objects "Kimai" (get* (str "/activities?order=ASC&orderBy=name&project="
                                            (http/escape project-id) "&visible=1")))))

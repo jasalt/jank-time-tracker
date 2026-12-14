@@ -58,6 +58,52 @@
 
 (def kapi "https://kimai.example/api")
 
+(deftest project-creation
+  (let [[send! requests] (fake/transport {["POST" (str api "/workspaces/w/projects")]
+                                          {"id" "p" "name" "Site" "clientId" "c"}})
+        b (clockify/backend {:api-key "key" :transport send!})]
+    (is (= ["p" "Site" "Acme"] ((juxt :id :name :client-name)
+                                ((:create-project b) "w" "Site" {:id "c" :name "Acme"}))))
+    (is (= {"name" "Site" "clientId" "c"} (json/read-str (:body (last @requests)))))
+    ((:create-project b) "w" "Site" {:id "" :name "No client"})
+    (is (= {"name" "Site"} (json/read-str (:body (last @requests))))))
+  (let [[send! requests] (fake/transport {["POST" (str kapi "/projects")]
+                                          {"id" 13 "name" "Site" "customer" 7}})
+        b (kimai/backend {:server-url "https://kimai.example" :token "tok" :transport send!})]
+    (is (= ["13" "7" "Acme"] ((juxt :id :client-id :client-name)
+                              ((:create-project b) "default" "Site" {:id "7" :name "Acme"}))))
+    (is (= {"name" "Site" "customer" 7 "visible" true} (json/read-str (:body (last @requests)))))))
+
+(deftest project-edits
+  (let [p (str api "/workspaces/w/projects/p") t (str p "/tasks/t")
+        [send! requests] (fake/transport {["GET" p] {"public" true "name" "Site" "billable" true
+                                                     "timeEstimate" {"estimate" "PT1H30M"}}
+                                          ["PUT" p] {} ["PATCH" (str p "/estimate")] {}
+                                          ["GET" t] {"assigneeIds" ["a"] "status" "ACTIVE"}
+                                          ["POST" (str p "/tasks")] {"id" "t2" "name" "Review"}
+                                          ["PUT" t] {}})
+        b (clockify/backend {:api-key "key" :transport send!})]
+    (is (= 5400 ((:project-estimate b) "w" "p")))
+    ((:update-project b) "w" "p" {:client-id "c" :estimate 7200})
+    (is (= {"isPublic" true "name" "Site" "billable" true "clientId" "c"}
+           (json/read-str (:body (nth @requests 2)))))
+    (is (= "PT7200S" (get-in (json/read-str (:body (last @requests))) ["timeEstimate" "estimate"])))
+    (is (= "t2" (:id ((:create-task b) "w" "p" "Review"))))
+    (is (= {"name" "Review"} (json/read-str (:body (last @requests)))))
+    ((:rename-task b) "w" "p" "t" "Test")
+    (is (= {"name" "Test" "assigneeIds" ["a"] "status" "ACTIVE"} (json/read-str (:body (last @requests))))))
+  (let [[send! requests] (fake/transport {["PATCH" (str kapi "/projects/1")] {}
+                                          ["POST" (str kapi "/activities")] {"id" 3 "name" "Review"}
+                                          ["PATCH" (str kapi "/activities/2")] {}})
+        b (kimai/backend {:server-url "https://kimai.example" :token "tok" :transport send!})]
+    ((:update-project b) "default" "1" {:name "New" :color "#abcdef" :client-id "7" :estimate 5400})
+    (is (= {"name" "New" "color" "#abcdef" "customer" 7 "timeBudget" "01:30:00"}
+           (json/read-str (:body (last @requests)))))
+    (is (= "3" (:id ((:create-task b) "default" "1" "Review"))))
+    (is (= {"name" "Review" "project" 1 "visible" true} (json/read-str (:body (last @requests)))))
+    ((:rename-task b) "default" "1" "2" "Write")
+    (is (= {"name" "Write"} (json/read-str (:body (last @requests)))))))
+
 (deftest kimai-urls
   (is (= "https://kimai.example/api" (kimai/base-url " https://kimai.example/ ")))
   (is (= "http://k:8001/api" (kimai/base-url "http://k:8001/api")))

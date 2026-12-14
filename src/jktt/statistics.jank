@@ -43,41 +43,36 @@
                :alignment #{:align-center}}])
    [:QWidget {:stretch 1}]])
 
-(defn mount! [{:keys [svc state]} target-ms]
+(defn mount! [{:keys [svc state]} target-ms selected-range]
   (let [{:keys [zone now]} (:clock svc)
-        range-index (atom 0)
-        read-report #(assoc (vm/period-stats (:snapshot @state) (now) zone
-                                             (nth vm/ranges @range-index))
-                            :target (target-ms))
+        read-report (fn []
+                      (let [range (selected-range)]
+                        (assoc (vm/period-stats (:snapshot @state) (now) zone range)
+                               :target (target-ms) :range range)))
         report (atom (read-report))
         expanded (atom #{})
         toggle! (fn [client]
                   (swap! expanded (fn [s] (if (s client) (disj s client) (conj s client)))))
         rows (ui/mount! nil #(breakdown (:clients @report) @expanded toggle! zone
-                                        (nth vm/ranges @range-index))
-                        {:watch [expanded range-index]})
+                                        (:range @report))
+                        {:watch [expanded]})
         {:keys [root ids]} (ui/build [:QWidget {:layout [:vbox {:margins 0}]}
                                       [:QGroupBox {:title "Daily hours by client" :layout :vbox :stretch 1}
                                        [:QWidget {:layout [:hbox {:margins 0}]}
                                         [:QLabel {:id :total :object-name "week-total" :stretch 1}]
-                                        [:QComboBox {:id :range :object-name "range"
-                                                     :items (mapv :label vm/ranges)
-                                                     :tool-tip "Date range"}]
                                         [:QLabel {:id :goal :object-name "week-goal"}]]
                                        [:JkttWeeklyChart {:id :plot :object-name "week-chart" :stretch 1
                                                           :minimum-width 420 :minimum-height 185}]]
                                       [:QGroupBox {:title "By client" :layout :vbox :stretch 1}
                                        [:QScrollArea {:id :area :widget-resizable true}]]])]
-    (chart! ids @report (nth vm/ranges @range-index))
+    (chart! ids @report (:range @report))
     (native/with [area QScrollArea (:area ids) contents QWidget (ui/root rows)]
                  (cpp/.setWidget area contents) nil)
     (let [refresh! (fn []
                      (let [next (read-report)]
                        (when (not= next @report)
                          (reset! report next)
-                         (chart! ids next (nth vm/ranges @range-index))
+                         (chart! ids next (:range next))
                          (ui/render! rows))))]
-      (qt/on! (:range ids) :current-index-changed
-              (fn [index] (reset! range-index index) (refresh!)))
       {:root root
        :refresh! refresh!})))
