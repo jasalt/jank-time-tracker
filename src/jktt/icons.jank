@@ -8,7 +8,7 @@
 
 ;; Icons are drawing commands on a 16×16 grid, scaled to the button's icon
 ;; size. Commands: [:stroke width round-caps?] [:fill] [:line x1 y1 x2 y2]
-;; [:circle cx cy r] [:arc x y w h start-deg span-deg] [:bar x y w h].
+;; [:circle cx cy r] [:bar x y w h].
 
 (def ^:private spokes
   (let [d 0.7071]
@@ -23,9 +23,6 @@
              [:line 12.5 4.5 12.5 14] [:line 12.5 14 3.5 14] [:line 3.5 14 3.5 2]
              [:line 10 2 10 4.5] [:line 10 4.5 12.5 4.5]
              [:line 6 7.5 10 7.5] [:line 6 10 10 10] [:line 6 12 8.5 12]]
-   ;; Open-ended wrench: a handle and a ring whose jaw faces up-right.
-   :tools [[:stroke 2.0 true] [:line 3 13 8.4 7.6]
-           [:stroke 1.6 false] [:arc 7.4 2.6 6 6 90 270]]
    ;; Gear: a thick ring with eight short, wide teeth and a hole.
    :settings (into [[:stroke 2.4 false] [:circle 8 8 4.1] [:stroke 2.6 false]] spokes)})
 
@@ -46,7 +43,7 @@
               p (cpp/& painter)]
           (cpp/.setRenderHint p cpp/QPainter.Antialiasing)
           (cpp/.scale p (d (/ side 16.0)) (d (/ side 16.0)))
-          (doseq [[op a b2 c e f g] commands]
+          (doseq [[op a b2 c e] commands]
             (cond
               (= op :stroke) (let [pen (cpp/QPen color)]
                         (cpp/.setWidthF pen (d a))
@@ -60,9 +57,6 @@
                         nil)
               (= op :line) (do (cpp/.drawLine p (cpp/QPointF (d a) (d b2)) (cpp/QPointF (d c) (d e))) nil)
               (= op :circle) (do (cpp/.drawEllipse p (cpp/QRectF (d (- a c)) (d (- b2 c)) (d (* 2 c)) (d (* 2 c)))) nil)
-              (= op :arc) (do (cpp/.drawArc p (cpp/QRectF (d a) (d b2) (d c) (d e))
-                                     (cpp/int (* 16 f)) (cpp/int (* 16 g)))
-                       nil)
               (= op :bar) (do (cpp/.drawRoundedRect p (cpp/QRectF (d a) (d b2) (d c) (d e)) (d 0.5) (d 0.5))
                        nil)))
           (cpp/.end p))

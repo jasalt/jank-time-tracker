@@ -106,24 +106,30 @@
         (fn [] (check "last month report" "Total   00:00:00" (a/text "week-total")))
         (fn [] (a/choose! "range" 0))
         (fn [] (check "back to this week" "Total   01:30:00" (a/text "week-total")))
-        (fn [] (a/click! "show-tools") (a/click! "open-logs"))
+        (fn [] (a/click! "show-settings")
+          (let [win (:owner @tracker/current)
+                view (qt/find win "view-options")]
+            (check "statistics under view options" ["View options" "Statistics"]
+                   [(qt/get view :title) (qt/get (qt/find view "statistics-options") :title)])
+            (check "tools moved into settings" [false true]
+                   [(a/exists? "show-tools") (qt/get (qt/find win "settings-tools") :visible)]))
+          (a/click! "open-logs"))
         (wait "the logs window" (fn [] (some-> @tools/logs-window qt/alive?)))
         (fn [] (check "logs show statuses" true
                       (str/includes? (qt/get (qt/find @tools/logs-window "log-text") :plain-text)
                                      "Loading tracker…"))
           (qt/destroy! @tools/logs-window))
-        (fn [] (a/click! "show-tools")
-          (check "migration placeholder" ["Clockify → Kimai" false]
+        (fn [] (check "migration placeholder" ["Clockify → Kimai" false]
                  [(a/text "migration-title")
                   (qt/get (qt/find (:owner @tracker/current) "start-migration") :enabled)]))
-        (fn [] (check "switcher buttons have painted icons" [true true true true true]
+        (fn [] (check "switcher buttons have painted icons" [true true true true]
                       (mapv (fn [id] (icons/icon? (qt/find (:owner @tracker/current) id)))
-                            ["show-tracker" "show-statistics" "show-tools" "show-reports" "show-settings"])))
+                            ["show-tracker" "show-statistics" "show-reports" "show-settings"])))
         (fn [] (check "switcher buttons share one size" 1
                       (count (set (map (fn [id] (qt/get (qt/find (:owner @tracker/current) id) :size))
-                                       ["show-tracker" "show-statistics" "show-tools" "show-reports" "show-settings"])))))
+                                       ["show-tracker" "show-statistics" "show-reports" "show-settings"])))))
         (fn [] (a/click! "show-reports")
-          (check "reports selected" 3 (qt/get (qt/find (:owner @tracker/current) "pages") :current-index))
+          (check "reports selected" 2 (qt/get (qt/find (:owner @tracker/current) "pages") :current-index))
           (check "reports clients" ["Acme" "No client"] (qt/items (qt/find (:owner @tracker/current) "reports-client")))
           (check "reports this week" "Total   01:00:00" (a/text "reports-total")))
         (fn [] (a/choose! "reports-range" 1))

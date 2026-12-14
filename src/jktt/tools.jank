@@ -57,7 +57,7 @@
      nil)))
 
 (defn view [zone]
-  [:QWidget {:layout :vbox}
+  [:QGroupBox {:title "Tools" :object-name "settings-tools" :layout :vbox}
    [:QGroupBox {:title "Migration" :layout :vbox}
     [:QLabel {:object-name "migration-title" :text "Clockify → Kimai"}]
     [:QLabel {:word-wrap true
@@ -73,8 +73,4 @@
     [:QWidget {:layout [:hbox {:margins 0}]}
      [:QWidget {:stretch 1}]
      [:QPushButton {:object-name "open-logs" :text "Open logs…"
-                    :on {:clicked #(open-logs! zone)}}]]]
-   [:QWidget {:stretch 1}]])
-
-(defn mount! [zone]
-  (:root (ui/build (view zone))))
+                    :on {:clicked #(open-logs! zone)}}]]]])
