@@ -1,4 +1,22 @@
-# Agent notes: Jank Time Tracker
+## General
+- Atomic commits
+- KISS
+- Draft found upstream issues at docs/upstream-issues.md with reproducible examples, checking bug trackers for related issues.
+
+
+## ClojureNative (a.k.a Jank)
+
+- ClojureNative was formerly known as Jank https://jank-lang.org/blog/2026-12-11-clojurenative/
+
+- Documentation https://book.jank-lang.org/
+  - https://book.jank-lang.org/differences-from-clojure.html
+  - https://book.jank-lang.org/differences-from-cpp.html
+  - https://book.jank-lang.org/cpp-interop/index.html
+- Upstream repository https://github.com/clojurenative/clojurenative (sibling checkout)
+
+## QT
+
+- cljn-qt QT wrapper project (sibling checkout) is experimental, suggest improvements on it that would be worth it for general purpose wrapper library.
 
 ## Applying changes to the running app (default workflow)
 
