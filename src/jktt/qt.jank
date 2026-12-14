@@ -124,7 +124,7 @@
     (qt/invoke! timer :start)
     timer))
 
-(defn- add-pages! [win tracker-root stats settings-root tools-root]
+(defn- add-pages! [win tracker-root stats settings-root tools-root reports-root]
   (let [pages (qt/make :QStackedWidget {:object-name "pages"})
         tab (fn [id text index]
               [:QPushButton {:id id :object-name (name id) :text text :auto-exclusive true
@@ -135,15 +135,17 @@
                                    (tab :show-tracker "Time Tracker" 0)
                                    (tab :show-statistics "Statistics" 1)
                                    (tab :show-tools "Tools" 2)
-                                   (tab :show-settings "Settings" 3)
+                                   (tab :show-reports "Reports" 3)
+                                   (tab :show-settings "Settings" 4)
                                    [:QWidget {:stretch 1}]] win)]
       ;; Painted icons, not symbol characters: those fell back to a colour
       ;; emoji font on some systems and made their buttons taller.
       (doseq [[id kind] {:show-tracker :tracker :show-statistics :statistics
-                         :show-tools :tools :show-settings :settings}]
+                         :show-tools :tools :show-reports :reports
+                         :show-settings :settings}]
         (icons/install! (ids id) kind))
       ;; Equal segments: Qt pads short labels to an 80px minimum, so
-      ;; "Tools" and "Settings" otherwise look wider than their text.
+      ;; "Tools" and "Reports" otherwise look wider than their text.
       (let [buttons (vals ids)
             width (reduce max (map #(:width (qt/get % :size-hint)) buttons))]
         (doseq [b buttons] (qt/set! b :minimum-width width))))
@@ -151,10 +153,12 @@
     (qt/on! pages :current-changed (fn [index] (when (= index 1) ((:refresh! stats)))))
     (native/with [stack QStackedWidget pages tracker QWidget tracker-root
                   statistics QWidget (:root stats) utilities QWidget tools-root
+                  reports QWidget reports-root
                   preferences QWidget settings-root]
       (cpp/.addWidget stack tracker)
       (cpp/.addWidget stack statistics)
       (cpp/.addWidget stack utilities)
+      (cpp/.addWidget stack reports)
       (cpp/.addWidget stack preferences)
       nil)))
 
@@ -193,7 +197,9 @@
         queued (atom false)]
     (swap! parts assoc :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx)))
            :stats (statistics/mount! ctx (:target-ms prefs)))
-    (add-pages! win (ui/root m) (part ctx :stats) (:root prefs) (tools/mount! (get-in svc [:clock :zone])))
+    (add-pages! win (ui/root m) (part ctx :stats) (:root prefs)
+                (tools/mount! (get-in svc [:clock :zone]))
+                (tools/mount-reports!))
     (log/watch-status! (:state ctx))
     (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)
                   elapsed QLabel (:elapsed (ui/ids m))]

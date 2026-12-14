@@ -104,12 +104,15 @@
           (check "migration placeholder" ["Clockify → Kimai" false]
                  [(a/text "migration-title")
                   (qt/get (qt/find (:owner @tracker/current) "start-migration") :enabled)]))
-        (fn [] (check "switcher buttons have painted icons" [true true true true]
+        (fn [] (check "switcher buttons have painted icons" [true true true true true]
                       (mapv (fn [id] (icons/icon? (qt/find (:owner @tracker/current) id)))
-                            ["show-tracker" "show-statistics" "show-tools" "show-settings"])))
+                            ["show-tracker" "show-statistics" "show-tools" "show-reports" "show-settings"])))
         (fn [] (check "switcher buttons share one size" 1
                       (count (set (map (fn [id] (qt/get (qt/find (:owner @tracker/current) id) :size))
-                                       ["show-tracker" "show-statistics" "show-tools" "show-settings"])))))
+                                       ["show-tracker" "show-statistics" "show-tools" "show-reports" "show-settings"])))))
+        (fn [] (a/click! "show-reports")
+          (check "reports placeholder" ["Reports" 3] [(a/text "reports-title")
+                                                 (qt/get (qt/find (:owner @tracker/current) "pages") :current-index)]))
         (fn [] (a/click! "show-tracker")
           (check "tracker retains draft" [true false 0 "GUI work"]
                  [(a/checked? "show-tracker") (a/checked? "show-statistics")
