@@ -10,6 +10,7 @@
             [jktt.domain :as d]
             [jktt.settings :as settings]
             [jktt.statistics :as statistics]
+            [jktt.log :as log]
             [jktt.tools :as tools]
             [jktt.tracker :as t]
             [jktt.view-model :as vm])
@@ -136,7 +137,8 @@
         ctx (assoc ctx :stats (statistics/mount! ctx (:target-ms prefs))
                    :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx))))
         queued (atom false)]
-    (add-pages! win (ui/root m) (:stats ctx) (:root prefs) (tools/mount!))
+    (add-pages! win (ui/root m) (:stats ctx) (:root prefs) (tools/mount! (get-in svc [:clock :zone])))
+    (log/watch-status! (:state ctx))
     (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)
                   elapsed QLabel (:elapsed (ui/ids m))]
       (cpp/.setWidget area contents)
@@ -161,6 +163,8 @@
   (let [previous @qt/on-error
         expired (atom false)]
     (reset! qt/on-error (fn [e details]
+                          ;; Where it came from: the status line only has the message.
+                          (log/record! (str "Handler failed: " (pr-str (select-keys details [:phase :signal :id :context]))) :error)
                           (when-let [ctx @current] (t/show-error! ctx e))
                           (if-let [report (:on-error opts)] (report e) (previous e details))))
     (try (qt/run! (fn []
@@ -171,6 +175,7 @@
          (finally
            (when-let [ctx @current]
              (remove-watch (:state ctx) ::render)
+             (remove-watch (:state ctx) ::log/status)
              (qt/destroy! (:owner ctx)))
            (reset! current nil)
            (reset! qt/on-error previous)))))

@@ -10,7 +10,8 @@
             [jktt.chrono :as chrono]
             [jktt.config :as config]
             [jktt.fake-backend :as fake]
-            [jktt.qt :as tracker])
+            [jktt.qt :as tracker]
+            [jktt.tools :as tools])
   (:include "cstdlib"))
 
 (defonce results (atom {:pass 0 :fail 0}))
@@ -86,6 +87,12 @@
           (a/screenshot! "target/screenshots/statistics.png"))
         (fn [] (a/click! "show-settings") (a/toggle! "target-enabled") (a/click! "show-statistics")
           (check "target disabled" "" (a/text "week-goal")))
+        (fn [] (a/click! "show-tools") (a/click! "open-logs"))
+        (wait "the logs window" (fn [] (some-> @tools/logs-window qt/alive?)))
+        (fn [] (check "logs show statuses" true
+                      (str/includes? (qt/get (qt/find @tools/logs-window "log-text") :plain-text)
+                                     "Loading tracker…"))
+          (qt/destroy! @tools/logs-window))
         (fn [] (a/click! "show-tools")
           (check "migration placeholder" ["Clockify → Kimai" false]
                  [(a/text "migration-title")

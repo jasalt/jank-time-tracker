@@ -1,9 +1,62 @@
 (ns jktt.tools
   "Desktop maintenance tools. Migration is a placeholder: nothing is read or
   written yet."
-  (:require [cljn-qt.ui :as ui]))
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.native :as native]
+            [cljn-qt.ui :as ui]
+            [jktt.log :as log])
+  (:include "cljn_qt/typed.hpp" "QTextCursor"))
 
-(defn view []
+(defonce logs-window (atom nil))
+
+(defn- refresh-logs!
+  "Show the log, newest at the bottom. Errors here are printed, never
+  logged: logging them would refresh again and loop."
+  [{:keys [text errors zone]}]
+  (try
+    (let [events (cond->> @log/events (qt/get errors :checked) (filter #(= :error (:level %))))
+          body (apply str (interpose "\n" (map #(log/format-event zone %) events)))]
+      (when (not= body (qt/get text :plain-text))
+        (qt/set! text :plain-text body)
+        (native/with [edit QPlainTextEdit text]
+          (cpp/.moveCursor edit cpp/QTextCursor.End) nil)))
+    (catch cpp/jank.runtime.object_ref e
+      (println "jktt: log window refresh failed:" (ex-message e)))))
+
+(defn open-logs!
+  "Show the log window, creating it on first use."
+  [zone]
+  (qt/gui
+   (fn []
+     (if-let [id (when-let [id @logs-window] (when (qt/alive? id) id))]
+       (do (qt/show! id) (qt/invoke! id :raise) (qt/invoke! id :activate-window))
+       (let [{:keys [root ids]}
+             (ui/build [:QWidget {:window-title "Jank Time Tracker — Logs" :object-name "logs-window"
+                                  :size {:width 720 :height 420} :layout :vbox}
+                        [:QPlainTextEdit {:id :text :object-name "log-text" :read-only true
+                                          :stretch 1}]
+                        [:QWidget {:layout [:hbox {:margins 0}]}
+                         [:QCheckBox {:id :errors :object-name "log-errors-only" :text "Errors only"}]
+                         [:QWidget {:stretch 1}]
+                         [:QPushButton {:id :clear :object-name "log-clear" :text "Clear"}]]])
+             view {:text (:text ids) :errors (:errors ids) :zone zone}]
+         (qt/on! (:errors ids) :toggled (fn [_] (refresh-logs! view)))
+         (qt/on! (:clear ids) :clicked (fn [& _] (log/clear!)))
+         ;; The watch outlives nothing: it is removed when the window is destroyed.
+         (let [queued (atom false)]
+           (add-watch log/events ::window
+                      (fn [_ _ _ _]
+                        ;; One refresh per event-loop turn, however many events arrive.
+                        (when (compare-and-set! queued false true)
+                          (qt/later! #(do (reset! queued false)
+                                          (when (qt/alive? root) (refresh-logs! view))))))))
+         (qt/on! root :destroyed (fn [& _] (remove-watch log/events ::window)))
+         (refresh-logs! view)
+         (reset! logs-window root)
+         (qt/show! root)))
+     nil)))
+
+(defn view [zone]
   [:QWidget {:layout :vbox}
    [:QGroupBox {:title "Migration" :layout :vbox}
     [:QLabel {:object-name "migration-title" :text "Clockify → Kimai"}]
@@ -14,7 +67,14 @@
      [:QWidget {:stretch 1}]
      [:QPushButton {:object-name "start-migration" :text "Start migration…" :enabled false
                     :tool-tip "Coming soon"}]]]
+   [:QGroupBox {:title "Logs" :layout :vbox}
+    [:QLabel {:word-wrap true
+              :text "Status messages and errors from this session, with timestamps."}]
+    [:QWidget {:layout [:hbox {:margins 0}]}
+     [:QWidget {:stretch 1}]
+     [:QPushButton {:object-name "open-logs" :text "Open logs…"
+                    :on {:clicked #(open-logs! zone)}}]]]
    [:QWidget {:stretch 1}]])
 
-(defn mount! []
-  (:root (ui/build (view))))
+(defn mount! [zone]
+  (:root (ui/build (view zone))))
