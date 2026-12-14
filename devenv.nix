@@ -21,6 +21,14 @@ in
     FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
   };
 
+  # Local settings and secrets (see .env.example), sourced at shell entry so
+  # they stay out of the Nix store.
+  enterShell = ''
+    if [ -f "$DEVENV_ROOT/.env" ]; then
+      set -a; source "$DEVENV_ROOT/.env"; set +a
+    fi
+  '';
+
   scripts.gui-dev.exec = ''
     cd "$DEVENV_ROOT" && exec ./build.sh gui-dev
   '';
