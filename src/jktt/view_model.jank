@@ -53,6 +53,26 @@
              :entries (vec rows)}))
         (partition-by #(when-let [start (:start %)] (first (chrono/day-bounds zone start))) entries)))
 
+(defn entry-groups
+  "Summarize one day's newest-first rows, keeping the order of first appearance.
+  The project determines the client. Undated rows are never grouped."
+  [entries]
+  (let [key-fn (fn [{:keys [id start end project-id task-id description]}]
+                 (if (and start end)
+                   [(or project-id "") (or task-id "") (or description "")]
+                   [id]))
+        groups (group-by key-fn entries)]
+    (mapv (fn [key]
+            (let [rows (get groups key)
+                  latest (first rows)]
+              (if (next rows)
+                (assoc latest :children rows
+                       :start (reduce min (map :start rows))
+                       :end (reduce max (map :end rows))
+                       :total (reduce + 0 (map #(d/elapsed % (:end %)) rows)))
+                latest)))
+          (distinct (map key-fn entries)))))
+
 (defn entry-context
   "The project label of an entry, or a short project ID when unknown."
   [projects {:keys [project-id]}]

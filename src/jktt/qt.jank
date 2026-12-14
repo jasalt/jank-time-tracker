@@ -92,7 +92,7 @@
 (defn- inline-field [{:keys [state owner] :as ctx} zone entry enabled field]
   (let [description? (= field :description)
         id (:id entry)
-        name (str (if description? "title" (name field)) "-" id)
+        name (str (if description? "title" (name field)) "-" (when (:children entry) "group-") id)
         original (get entry field)
         text (if description? (or original "") (editor/inline-time zone original))
         save! (fn []
@@ -103,9 +103,10 @@
                       (qt/set! widget :text text)
                       (let [value (if description? input (editor/parse-inline-time zone original input))
                             patch (assoc (select-keys entry [:start :end]) field value)]
-                        (if (and value (< (:start patch) (:end patch)))
-                          (t/update-entry! ctx id patch)
-                          (t/show-error! ctx (ex-info "Use HH:MM or HH:MM:SS, with end after start. Use Edit to change dates." {}))))))))]
+                        (cond
+                          (:children entry) (t/rename-group! ctx (:children entry) input)
+                          (and value (< (:start patch) (:end patch))) (t/update-entry! ctx id patch)
+                          :else (t/show-error! ctx (ex-info "Use HH:MM or HH:MM:SS, with end after start. Use Edit to change dates." {}))))))))]
     [:QLineEdit (merge {:object-name name :text text :enabled (and enabled (some? (:start entry)))
                         :frame false :on {:editing-finished save!}
                         :style-sheet "QLineEdit { padding: 4px; background: transparent; } QLineEdit:hover, QLineEdit:focus { background: palette(alternate-base); }"}
@@ -114,8 +115,20 @@
                          {:minimum-width 78 :maximum-width 78 :accessible-name (if (= field :start) "Start" "End")
                           :tool-tip (chrono/format-friendly zone original)}))]))
 
-(defn- entry-row [{:keys [state owner] :as ctx} projects zone enabled e]
-  (let [{:keys [id project-id task-id start end]} e
+(defn- group-button [state {:keys [id children]}]
+  (let [open? (contains? (:expanded-entries @state) id)
+        label (if open? "Collapse entries" "Expand entries")]
+    [:QPushButton {:object-name (str "expand-entry-" id) :text (str (count children))
+                   :accessible-name (str label " (" (count children) ")") :tool-tip label
+                   :checkable true :checked open? :minimum-width 30 :maximum-width 36
+                   :style-sheet "QPushButton { background: rgba(3, 169, 244, 38); border-radius: 4px; padding: 5px; }
+                                 QPushButton:hover, QPushButton:checked { background: rgba(3, 169, 244, 80); }"
+                   :on {:clicked #(swap! state update :expanded-entries
+                                         (fn [ids] ((if open? disj conj) (or ids #{}) id)))}}]))
+
+(defn- entry-row [{:keys [state owner] :as ctx} projects zone enabled e child?]
+  (let [{:keys [id project-id task-id start end children total]} e
+        row-id (if children (str "group-" id) id)
         task (when (seq task-id) (or (get-in @state [:entry-tasks project-id task-id])
                                      (str "Task " (vm/short-id task-id))))
         project (first (filter #(= project-id (:id %)) projects))
@@ -124,24 +137,32 @@
                      (when (seq client) (str client " / "))
                      (or (:name project) (vm/entry-context projects e)))
         more (str "more-" id)]
-    [:QWidget {:key id :layout [:hbox {:margins 6 :spacing 6}]
-               :style-sheet "background-color: palette(base);"}
+    [:QWidget {:key row-id :layout [:hbox {:margins 6 :spacing 6}]
+               :style-sheet (if child? "background-color: palette(alternate-base);" "background-color: palette(base);")}
+     (when children (group-button state e))
+     (when child? [:QWidget {:minimum-width 30}])
      (inline-field ctx zone e enabled :description)
-     [:QLabel {:object-name (str "context-" id) :text context :tool-tip context :text-format :plain-text
+     [:QLabel {:object-name (str "context-" row-id) :text context :tool-tip context :text-format :plain-text
                :stretch 2 :minimum-width 60 :word-wrap true}]
      (when (and (:wide-rows? @state) start end)
-       [:QWidget {:object-name (str "times-" id) :layout [:hbox {:margins 0 :spacing 1}]}
-        (inline-field ctx zone e enabled :start)
-        [:QLabel {:text "–"}]
-        (inline-field ctx zone e enabled :end)])
-     [:QLabel {:object-name (str "duration-" id) :text (chrono/format-clock (d/elapsed e end))
+       (if children
+         [:QLabel {:object-name (str "times-" row-id) :minimum-width 166 :maximum-width 166
+                   :text (str (editor/inline-time zone start) "   –   " (editor/inline-time zone end))
+                   :tool-tip (str (chrono/format-friendly zone start) " – " (chrono/format-friendly zone end))}]
+         [:QWidget {:object-name (str "times-" id) :layout [:hbox {:margins 0 :spacing 1}]}
+          (inline-field ctx zone e enabled :start)
+          [:QLabel {:text "–"}]
+          (inline-field ctx zone e enabled :end)]))
+     [:QLabel {:object-name (str "duration-" row-id) :text (chrono/format-clock (or total (d/elapsed e end)))
                :style-sheet "font-weight: bold; padding: 0 6px;"}]
-     [:QPushButton {:id [:continue id] :object-name (str "continue-" id) :flat true :maximum-width 32
+     [:QPushButton {:id [:continue row-id] :object-name (str "continue-" row-id) :flat true :maximum-width 32
                     :enabled enabled :accessible-name "Continue" :tool-tip "Continue"
                     :on {:clicked #(t/continue-entry! ctx id)}}]
-     [:QPushButton {:id [:more id] :object-name more :flat true :maximum-width 32 :enabled enabled
-                    :accessible-name "More actions" :tool-tip "More actions"
-                    :on {:clicked #((part ctx :entry-menu) (qt/find owner more) e)}}]]))
+     (if children
+       [:QWidget {:minimum-width 32}]
+       [:QPushButton {:id [:more id] :object-name more :flat true :maximum-width 32 :enabled enabled
+                      :accessible-name "More actions" :tool-tip "More actions"
+                      :on {:clicked #((part ctx :entry-menu) (qt/find owner more) e)}}])]))
 
 (defn- recent-view [{:keys [svc state] :as ctx}]
   (let [{:keys [snapshot busy loaded]} @state
@@ -155,7 +176,10 @@
                      :style-sheet "background-color: palette(alternate-base); font-weight: bold;"}
            [:QLabel {:object-name (str "day-" date) :text label :tool-tip date :stretch 1}]
            [:QLabel {:object-name (str "total-" date) :text (str "Total   " (chrono/format-clock total))}]]
-          (for [entry entries] (entry-row ctx projects zone enabled entry))])
+          (for [{:keys [id children] :as entry} (vm/entry-groups entries)]
+            (list (entry-row ctx projects zone enabled entry false)
+                  (when (and children (contains? (:expanded-entries @state) id))
+                    (for [child children] (entry-row ctx projects zone enabled child true)))))])
        [:QLabel {:text (if (and busy (not loaded)) "Loading…" "No recent entries.")}])
      [:QWidget {:stretch 1}]]))
 
@@ -176,7 +200,7 @@
 (defn- rows-input
   "What recent-view reads, so typing in the form leaves the rows alone."
   [state]
-  (select-keys state [:snapshot :busy :loaded :entry-tasks :wide-rows?]))
+  (select-keys state [:snapshot :busy :loaded :entry-tasks :wide-rows? :expanded-entries]))
 
 (defn render! [{:keys [state] :as ctx}]
   (let [{:keys [mount rows rows-shown]} @(:parts ctx)]

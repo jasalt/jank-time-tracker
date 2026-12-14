@@ -17,6 +17,17 @@
     (is (= rows (vec (mapcat :entries days))))
     (is (= [] (vm/entry-days {:offset 0} [])))))
 
+(deftest entry-groups
+  (let [a {:id "a" :start 80 :end 100 :description "Work" :task-id "t" :project-id "p"}
+        b (assoc a :id "b" :start 10 :end 20)
+        rows [a (assoc a :id "c" :task-id "other") (assoc a :id "d" :project-id "other")
+              (assoc a :id "e" :description "Other") b]
+        groups (vm/entry-groups rows)]
+    (is (= ["a" "c" "d" "e"] (mapv :id groups)))
+    (is (= [10 100 30 [a b]] ((juxt :start :end :total :children) (first groups))))
+    (is (= (second rows) (second groups)))
+    (is (= 110 (:end (first (vm/entry-groups [a (assoc b :end 110)])))))))
+
 (deftest options
   (is (= [{:label "No project" :id ""} {:label "Web (Acme)" :id "p1"} {:label "Web" :id "p2"}
           {:label "Web · p3456789" :id "p3456789012"}]

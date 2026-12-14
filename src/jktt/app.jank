@@ -258,6 +258,20 @@
     (validate! (merge entry changes))
     (wrap "update entry" ((:update-entry b) workspace-id entry changes))))
 
+(defn rename-entries
+  "Update only descriptions, retaining each freshly fetched entry's own times.
+  Stop on the first failure and report progress: provider writes aren't atomic."
+  [svc ids description]
+  (let [[b {:keys [workspace-id]}] (session svc)]
+    (doseq [[i id] (map-indexed vector ids)]
+      (wrap (str "Renamed " i " of " (count ids) " entries; could not rename " id)
+            (let [entry ((:entry b) workspace-id id)]
+              (when-not (and (:start entry) (:end entry) (< (:start entry) (:end entry)))
+                (fail! "Expected a completed entry" :invalid-input))
+              (validate! (assoc entry :description description))
+              ((:update-entry b) workspace-id entry
+                                 (assoc (select-keys entry [:start :end]) :description description)))))))
+
 (defn delete-entry [svc entry-id]
   (let [entry-id (str/trim (or entry-id ""))]
     (when (empty? entry-id) (fail! "entry ID is required" :invalid-input))

@@ -20,6 +20,15 @@
 (def done-late {:id "b" :description "late" :project-id "p1" :task-id "t1" :billable true
                 :start (at "2026-01-02T09:00:00Z") :end (at "2026-01-02T09:30:00Z") :tags ["y"]})
 
+(deftest group-rename
+  (let [state (fake/state [done-early done-late])
+        s (svc state)]
+    (app/rename-entries s ["a" "b"] "New title")
+    (is (= (mapv #(assoc % :description "New title") [done-early done-late])
+           (mapv (:entries @state) ["a" "b"])))
+    (is (re-find #"Renamed 1 of 3" (message #(app/rename-entries s ["a" "missing" "b"] "Partial"))))
+    (is (= ["Partial" "New title"] (mapv #(get-in @state [:entries % :description]) ["a" "b"])))))
+
 (deftest project-time
   (let [state (fake/state (concat (map #(assoc done-early :id (str %)) (range 110))
                                   [done-late (assoc done-late :id "other" :project-id "p2")

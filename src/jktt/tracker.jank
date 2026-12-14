@@ -224,14 +224,19 @@
 (defn continue-entry! [{:keys [svc] :as ctx} id]
   (mutate! ctx "Continuing entry…" #(app/continue-entry svc id)))
 
+(defn- after-entry-edit! [{:keys [state] :as ctx} snapshot]
+  ;; Editing a previous entry must not discard a running timer's draft.
+  (if (= (:running snapshot) (get-in @state [:snapshot :running]))
+    (do (swap! state assoc :snapshot snapshot)
+        (resolve-entry-tasks! ctx (:entries snapshot)))
+    (apply-snapshot! ctx snapshot)))
+
 (defn update-entry! [{:keys [svc] :as ctx} id patch]
-  (mutate! ctx "Saving entry…" #(app/update-entry svc id patch)
-           (fn [{:keys [state]} snapshot]
-             ;; Editing a previous entry must not discard a running timer's draft.
-             (if (= (:running snapshot) (get-in @state [:snapshot :running]))
-               (do (swap! state assoc :snapshot snapshot)
-                   (resolve-entry-tasks! ctx (:entries snapshot)))
-               (apply-snapshot! ctx snapshot)))))
+  (mutate! ctx "Saving entry…" #(app/update-entry svc id patch) after-entry-edit!))
+
+(defn rename-group! [{:keys [svc] :as ctx} children description]
+  (mutate! ctx "Renaming entries…"
+           #(app/rename-entries svc (mapv :id children) description) after-entry-edit!))
 
 (defn delete-entry! [{:keys [svc] :as ctx} id]
   (mutate! ctx "Deleting entry…" #(app/delete-entry svc id)))
