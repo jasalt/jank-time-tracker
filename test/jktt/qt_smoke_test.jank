@@ -10,6 +10,7 @@
             [jktt.chrono :as chrono]
             [jktt.config :as config]
             [jktt.fake-backend :as fake]
+            [jktt.icons :as icons]
             [jktt.qt :as tracker]
             [jktt.tools :as tools])
   (:include "cstdlib"))
@@ -97,6 +98,9 @@
           (check "migration placeholder" ["Clockify → Kimai" false]
                  [(a/text "migration-title")
                   (qt/get (qt/find (:owner @tracker/current) "start-migration") :enabled)]))
+        (fn [] (check "switcher buttons have painted icons" [true true true true]
+                      (mapv (fn [id] (icons/icon? (qt/find (:owner @tracker/current) id)))
+                            ["show-tracker" "show-statistics" "show-tools" "show-settings"])))
         (fn [] (check "switcher buttons share one size" 1
                       (count (set (map (fn [id] (qt/get (qt/find (:owner @tracker/current) id) :size))
                                        ["show-tracker" "show-statistics" "show-tools" "show-settings"])))))

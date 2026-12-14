@@ -1,0 +1,78 @@
+(ns jktt.icons
+  "Page switcher icons drawn with QPainter: no image files, no SVG plugin and
+  no font fallback. Each icon uses the button's text colour and is redrawn
+  when the palette (dark/light mode) or the screen scale changes."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.native :as native])
+  (:include "cljn_qt/typed.hpp" "QIcon" "QPixmap" "QPainter" "QPen" "QRectF" "QPointF" "cmath"))
+
+;; Icons are drawing commands on a 16×16 grid, scaled to the button's icon
+;; size. Commands: [:stroke width round-caps?] [:fill] [:line x1 y1 x2 y2]
+;; [:circle cx cy r] [:arc x y w h start-deg span-deg] [:bar x y w h].
+
+(def ^:private spokes
+  (let [d 0.7071]
+    (for [[dx dy] [[1 0] [d d] [0 1] [(- d) d] [-1 0] [(- d) (- d)] [0 -1] [d (- d)]]]
+      [:line (+ 8 (* 4.4 dx)) (+ 8 (* 4.4 dy)) (+ 8 (* 7.0 dx)) (+ 8 (* 7.0 dy))])))
+
+(def shapes
+  {:tracker [[:stroke 1.5 true] [:circle 8 8 6.25] [:line 8 4.5 8 8] [:line 8 8 10.5 9.5]]
+   :statistics [[:fill] [:bar 2 8 3 6] [:bar 6.5 3 3 11] [:bar 11 6 3 8]]
+   ;; Open-ended wrench: a handle and a ring whose jaw faces up-right.
+   :tools [[:stroke 2.0 true] [:line 3 13 8.4 7.6]
+           [:stroke 1.6 false] [:arc 7.4 2.6 6 6 90 270]]
+   ;; Gear: a thick ring with eight short, wide teeth and a hole.
+   :settings (into [[:stroke 2.4 false] [:circle 8 8 4.1] [:stroke 2.6 false]] spokes)})
+
+(defn paint!
+  "Draw icon `kind` onto push button `id`. Returns true when the icon is set."
+  [id kind]
+  (let [commands (or (shapes kind) (throw (ex-info "jktt.icons: unknown icon" {:kind kind})))
+        d #(cpp/double (double %))]
+    (native/with [b QPushButton id]
+      (let [side (cpp/.width (cpp/.iconSize b))
+            ratio (cpp/.devicePixelRatioF b)
+            px (cpp/cast cpp/int (cpp/std.ceil (cpp/* (cpp/cast cpp/double side) ratio)))
+            pm (cpp/QPixmap px px)
+            color (cpp/.color (cpp/.palette b) cpp/QPalette.ButtonText)]
+        (cpp/.setDevicePixelRatio pm ratio)
+        (cpp/.fill pm (cpp/QColor cpp/Qt.transparent))
+        (let [painter (cpp/QPainter (cpp/& pm))
+              p (cpp/& painter)]
+          (cpp/.setRenderHint p cpp/QPainter.Antialiasing)
+          (cpp/.scale p (d (/ side 16.0)) (d (/ side 16.0)))
+          (doseq [[op a b2 c e f g] commands]
+            (cond
+              (= op :stroke) (let [pen (cpp/QPen color)]
+                        (cpp/.setWidthF pen (d a))
+                        (cpp/.setCapStyle pen (if b2 cpp/Qt.RoundCap cpp/Qt.FlatCap))
+                        (cpp/.setJoinStyle pen cpp/Qt.RoundJoin)
+                        (cpp/.setPen p pen)
+                        (cpp/.setBrush p (cpp/QBrush cpp/Qt.NoBrush))
+                        nil)
+              (= op :fill) (do (cpp/.setPen p (cpp/QPen cpp/Qt.NoPen))
+                        (cpp/.setBrush p (cpp/QBrush color))
+                        nil)
+              (= op :line) (do (cpp/.drawLine p (cpp/QPointF (d a) (d b2)) (cpp/QPointF (d c) (d e))) nil)
+              (= op :circle) (do (cpp/.drawEllipse p (cpp/QRectF (d (- a c)) (d (- b2 c)) (d (* 2 c)) (d (* 2 c)))) nil)
+              (= op :arc) (do (cpp/.drawArc p (cpp/QRectF (d a) (d b2) (d c) (d e))
+                                     (cpp/int (* 16 f)) (cpp/int (* 16 g)))
+                       nil)
+              (= op :bar) (do (cpp/.drawRoundedRect p (cpp/QRectF (d a) (d b2) (d c) (d e)) (d 0.5) (d 0.5))
+                       nil)))
+          (cpp/.end p))
+        (cpp/.setIcon b (cpp/QIcon pm))
+        (not (cpp/.isNull (cpp/.icon b)))))))
+
+(defn install!
+  "Give button `id` the `kind` icon and keep it in step with the palette."
+  [id kind]
+  (paint! id kind)
+  (doseq [event [:palette-change :device-pixel-ratio-change]]
+    (qt/on-event! id event (fn [_] (qt/later! #(when (qt/alive? id) (paint! id kind))) nil)))
+  id)
+
+(defn icon?
+  "Whether push button `id` has an icon (for tests)."
+  [id]
+  (native/with [b QPushButton id] (not (cpp/.isNull (cpp/.icon b)))))

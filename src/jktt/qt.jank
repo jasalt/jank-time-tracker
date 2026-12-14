@@ -10,6 +10,7 @@
             [jktt.domain :as d]
             [jktt.settings :as settings]
             [jktt.statistics :as statistics]
+            [jktt.icons :as icons]
             [jktt.log :as log]
             [jktt.tools :as tools]
             [jktt.tracker :as t]
@@ -111,11 +112,16 @@
                              :on {:clicked #(qt/set! pages :current-index index)}}])]
     (let [{:keys [ids]} (ui/build [:QWidget {:layout [:hbox {:margins 0 :spacing 0}]}
                                    [:QWidget {:stretch 1}]
-                                   (tab :show-tracker "◷  Time Tracker" 0)
-                                   (tab :show-statistics "▥  Statistics" 1)
-                                   (tab :show-tools "⚒  Tools" 2)
-                                   (tab :show-settings "⚙  Settings" 3)
+                                   (tab :show-tracker "Time Tracker" 0)
+                                   (tab :show-statistics "Statistics" 1)
+                                   (tab :show-tools "Tools" 2)
+                                   (tab :show-settings "Settings" 3)
                                    [:QWidget {:stretch 1}]] win)]
+      ;; Painted icons, not symbol characters: those fell back to a colour
+      ;; emoji font on some systems and made their buttons taller.
+      (doseq [[id kind] {:show-tracker :tracker :show-statistics :statistics
+                         :show-tools :tools :show-settings :settings}]
+        (icons/install! (ids id) kind))
       ;; Equal segments: Qt pads short labels to an 80px minimum, so
       ;; "Tools" and "Settings" otherwise look wider than their text.
       (let [buttons (vals ids)
