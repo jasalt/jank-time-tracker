@@ -54,6 +54,15 @@
   (str (if (:start entry) (chrono/format-friendly zone (:start entry)) "")
        " · " (chrono/format-clock (d/elapsed entry now))))
 
+(defn edited?
+  "Whether the form differs from the running timer: edits that Stop alone
+  would discard. Missing and empty fields are equal; tags aren't on the form."
+  [{:keys [form snapshot]}]
+  (let [running (:running snapshot)
+        norm (fn [m] {:description (or (:description m) "") :project-id (or (:project-id m) "")
+                      :task-id (or (:task-id m) "") :billable (boolean (:billable m))})]
+    (boolean (and running (not= (norm form) (norm running))))))
+
 (defn description-suggestions
   "Past descriptions to complete the description field with, newest first:
   one per description and project, so a description used with several

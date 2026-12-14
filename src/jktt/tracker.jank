@@ -87,12 +87,29 @@
                      (nil? snapshot) (set-error! ctx snapshot-error)
                      :else (swap! state assoc :status (vm/completed-status status)))))))
 
+(defn stop!
+  "Stop the running timer. With `choice` :save, first save the form to it;
+  if saving fails, the timer keeps running and the error shows in the status.
+  :discard stops it as it is."
+  [{:keys [svc state] :as ctx} choice]
+  (when (get-in @state [:snapshot :running])
+    (if (= :save choice)
+      (let [form (:form @state)]
+        (mutate! ctx "Stopping timer…" #(do (app/update-running svc form) (app/stop svc))))
+      (mutate! ctx "Stopping timer…" #(app/stop svc)))))
+
 (defn toggle!
-  "Stop the running timer, or start one from the form."
-  [{:keys [svc state] :as ctx}]
-  (if (get-in @state [:snapshot :running])
-    (mutate! ctx "Stopping timer…" #(app/stop svc))
-    (let [form (:form @state)] (mutate! ctx "Starting timer…" #(app/start svc form)))))
+  "Stop the running timer, or start one from the form. When the form has
+  unsaved edits, Stop asks first through the ctx's :confirm-stop!, which
+  calls back with :save, :discard or :cancel."
+  [{:keys [svc state confirm-stop!] :as ctx}]
+  (cond
+    (:busy @state) nil
+    (not (get-in @state [:snapshot :running]))
+    (let [form (:form @state)] (mutate! ctx "Starting timer…" #(app/start svc form)))
+    (and confirm-stop! (vm/edited? @state))
+    (confirm-stop! (fn [choice] (when (#{:save :discard} choice) (stop! ctx choice))))
+    :else (stop! ctx :discard)))
 
 (defn save!
   "Save the form to the running timer."

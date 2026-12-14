@@ -9,6 +9,7 @@
             [jktt.app :as app]
             [jktt.chrono :as chrono]
             [jktt.config :as config]
+            [jktt.confirm :as confirm]
             [jktt.completion :as completion]
             [jktt.fake-backend :as fake]
             [jktt.icons :as icons]
@@ -40,6 +41,8 @@
                               :else (do (check (str "waited for " label) true false) (run-steps! more 0))))
                       (do (step) (run-steps! more 0)))))
     (qt/later! qt/quit!)))
+
+(def ^:private stopped-id (atom nil))
 
 (defn- at [text] (chrono/parse-timestamp text))
 
@@ -199,7 +202,47 @@
                       ["early" "Website (Acme)" "Design" false]
                       [(a/text "description") (a/text "project") (a/text "task") (a/checked? "billable")])
           (check "Return that picks a suggestion doesn't start a timer" [nil "Start"]
-                 [(running state) (a/text "start-stop")]))]
+                 [(running state) (a/text "start-stop")]))
+
+        ;; Stop with unsaved edits asks first.
+        (fn [] (a/click! "start-stop"))
+        (wait "a timer to edit" (status-is "Starting timer complete."))
+        (fn [] (a/click! "start-stop"))
+        (wait "an unedited timer stops without asking" (status-is "Stopping timer complete."))
+        (fn [] (check "no dialog for an unedited timer" nil (confirm/current))
+          (a/type! "description" "early")
+          (a/click! "start-stop"))
+        (wait "another timer" (status-is "Starting timer complete."))
+        (fn [] (a/type! "description" "early, edited") (a/click! "start-stop"))
+        (wait "the stop confirmation" (fn [] (some? (confirm/current))))
+        (fn [] (check "the dialog offers three choices"
+                      ["Save with edited metadata" "Save discarding edited metadata" "Cancel"]
+                      (mapv (fn [b] (qt/get (qt/find (confirm/current) b) :text)) ["stop-save" "stop-discard" "stop-cancel"]))
+          (a/screenshot-dialog! (confirm/current) "target/screenshots/stop-confirm.png")
+          (a/click-in! (confirm/current) "stop-cancel"))
+        (wait "the dialog to close" (fn [] (nil? (confirm/current))))
+        (fn [] (check "cancel keeps the timer and the edits" ["early" "Stop" "early, edited"]
+                      [(:description (running state)) (a/text "start-stop") (a/text "description")])
+          (a/click! "start-stop"))
+        (wait "the confirmation again" (fn [] (some? (confirm/current))))
+        (fn [] (let [id (:id (running state))]
+                 (reset! stopped-id id)
+                 (a/click-in! (confirm/current) "stop-discard")))
+        (wait "the discarding stop" (status-is "Stopping timer complete."))
+        (fn [] (check "discard stops the timer as it was" ["early" true nil]
+                      [(get-in @state [:entries @stopped-id :description])
+                       (some? (get-in @state [:entries @stopped-id :end])) (running state)]))
+        (fn [] (a/type! "description" "early") (a/click! "start-stop"))
+        (wait "a third timer" (status-is "Starting timer complete."))
+        (fn [] (a/type! "description" "early, saved") (a/toggle! "billable") (a/click! "start-stop"))
+        (wait "the last confirmation" (fn [] (some? (confirm/current))))
+        (fn [] (reset! stopped-id (:id (running state)))
+          (a/click-in! (confirm/current) "stop-save"))
+        (wait "the saving stop" (status-is "Stopping timer complete."))
+        (fn [] (check "save keeps the edits on the stopped entry" ["early, saved" true true nil]
+                      [(get-in @state [:entries @stopped-id :description])
+                       (get-in @state [:entries @stopped-id :billable])
+                       (some? (get-in @state [:entries @stopped-id :end])) (running state)]))]
        0)))
   (let [{:keys [pass fail]} @results]
     (println "----")

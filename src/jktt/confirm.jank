@@ -1,0 +1,52 @@
+(ns jktt.confirm
+  "Confirmation dialogs. Window-modal but not blocking (QDialog::open), so
+  the event loop, timers and tests keep running while one is shown."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.native :as native])
+  (:include "cljn_qt/typed.hpp" "QMessageBox" "QPushButton"))
+
+(native/defctor QMessageBox [QWidget*])
+(native/defnative QMessageBox)
+
+(defonce ^:private open-dialog (atom nil))
+
+(defn stop-edited!
+  "Ask over `parent` whether to keep the form's edits when stopping a timer.
+  Calls (answer choice) once with :save, :discard or :cancel; Escape and
+  closing the dialog cancel. Returns the dialog's id."
+  [parent answer]
+  (let [d (native/make QMessageBox parent)
+        answered (atom false)
+        reply (fn [choice]
+                (when (compare-and-set! answered false true)
+                  (reset! open-dialog nil)
+                  (answer choice)))
+        ids (native/with [box QMessageBox d]
+              (cpp/.setAttribute box cpp/Qt.WA_DeleteOnClose)
+              (cpp/.setIcon box cpp/QMessageBox.Question)
+              (cpp/.setWindowTitle box (cpp/jqt.conv.to_qstring "Stop timer"))
+              (cpp/.setText box (cpp/jqt.conv.to_qstring "The running entry has unsaved changes."))
+              (cpp/.setInformativeText box (cpp/jqt.conv.to_qstring "Save them before stopping?"))
+              (let [save (cpp/.addButton box (cpp/jqt.conv.to_qstring "Save with edited metadata")
+                                         cpp/QMessageBox.AcceptRole)
+                    discard (cpp/.addButton box (cpp/jqt.conv.to_qstring "Save discarding edited metadata")
+                                            cpp/QMessageBox.DestructiveRole)
+                    cancel (cpp/.addButton box cpp/QMessageBox.Cancel)]
+                (cpp/.setDefaultButton box save)
+                (cpp/.setEscapeButton box cancel)
+                [(cpp/jqt.id_of save) (cpp/jqt.id_of discard) (cpp/jqt.id_of cancel)]))]
+    (doseq [[id object-name choice] (map vector ids ["stop-save" "stop-discard" "stop-cancel"]
+                                         [:save :discard :cancel])]
+      (qt/set! id :object-name object-name)
+      (qt/on! id :clicked #(reply choice)))
+    ;; Closed some other way (the window manager): treat as cancel.
+    (qt/on! d :finished (fn [& _] (qt/later! #(reply :cancel))))
+    (qt/set! d :object-name "stop-confirm")
+    (reset! open-dialog d)
+    (native/with [box QMessageBox d] (cpp/.open box) nil)
+    d))
+
+(defn current
+  "The open confirmation dialog's id, or nil (for tests)."
+  []
+  (let [d @open-dialog] (when (and d (qt/alive? d)) d)))

@@ -20,6 +20,14 @@
   "Type into a line edit key by key, as a user does (completers react)."
   [name text]
   (t/keys! (widget name) (str text)))
+(defn click-in!
+  "Click the button `name` inside window `root` (e.g. a dialog)."
+  [root name]
+  (t/click! (t/find! root name)))
+(defn screenshot-dialog! [id path]
+  (n/with [w QWidget id]
+    (when-not (cpp/.save (cpp/.grab w) (cpp/jqt.conv.to_qstring path))
+      (throw (ex-info "Could not save screenshot" {:path path})))))
 (defn popup-visible? []
   (n/with [c QCompleter (:completer (:completion @tracker/current))] (cpp/.isVisible (cpp/.popup c))))
 (defn popup-screenshot!

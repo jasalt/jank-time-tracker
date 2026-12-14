@@ -22,6 +22,21 @@
     (is (= "Fri Jan 02, 3:04 PM · 01:00:00"
            (vm/entry-metadata {:start start :end (+ start 3600000)} 0 {:offset 0})))))
 
+(deftest edited?
+  (let [running {:id "e1" :description "Write docs" :project-id "p1" :task-id "t1" :billable true
+                 :start 0 :end nil :tags ["x"]}
+        form (select-keys running [:description :project-id :task-id :billable])
+        state (fn [f] {:snapshot {:running running} :form f})]
+    (is (false? (vm/edited? (state form))) "the form as loaded from the running entry")
+    (is (false? (vm/edited? {:snapshot {:running nil} :form {:description "draft"}}))
+        "no running timer: nothing to lose")
+    (doseq [[k v] {:description "Write more docs" :project-id "p2" :task-id "" :billable false}]
+      (is (true? (vm/edited? (state (assoc form k v)))) (str "a changed " k)))
+    (is (false? (vm/edited? {:snapshot {:running {:id "e2" :start 0 :description nil :project-id nil}}
+                             :form {:description "" :project-id "" :task-id "" :billable false}}))
+        "missing fields equal empty ones")
+    (is (false? (vm/edited? (state (assoc form :tags [])))) "tags aren't on the form")))
+
 (deftest description-suggestions
   (let [projects [{:id "p1" :name "Web" :client-name "Acme"} {:id "p2" :name "API" :client-name "Globex"}]
         history [{:id "5" :description "Code review" :project-id "p1" :task-id "t1" :billable true :start 500}

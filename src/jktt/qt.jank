@@ -5,6 +5,7 @@
             [cljn-qt.ui :as ui]
             [jktt.app :as app]
             [jktt.config :as config]
+            [jktt.confirm :as confirm]
             [jktt.curl :as curl]
             [jktt.chrono :as chrono]
             [jktt.completion :as completion]
@@ -160,7 +161,7 @@
 (defn- setup! [svc {:keys [title on-ready]}]
   (let [win (qt/make :QWidget {:window-title (or title "Jank Time Tracker") :layout :vbox
                                :size {:width 850 :height 720}})
-        ctx (t/tracker svc win)
+        ctx (assoc (t/tracker svc win) :confirm-stop! #(confirm/stop-edited! win %))
         m (ui/mount! nil #(tracker-view ctx))
         rows (ui/mount! nil #(recent-view ctx))
         prefs (settings/mount! (:configs svc))
