@@ -1,0 +1,29 @@
+(ns jktt.entry-menu
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.native :as native]
+            [jktt.entry-editor :as editor]
+            [jktt.tracker :as t])
+  (:include "cljn_qt/typed.hpp" "QMenu"))
+
+(native/defnative QMenu)
+(native/defnative QAction)
+(native/defctor QMenu [QWidget*])
+
+(defn make! [{:keys [owner] :as ctx}]
+  (let [menu (native/make QMenu owner)
+        target (atom nil)
+        edit (native/with [m QMenu menu] (cpp/.addAction m (cpp/cast cpp/QString "Edit…")))
+        delete (native/with [m QMenu menu] (cpp/.addAction m (cpp/cast cpp/QString "Delete")))]
+    (qt/set! menu :object-name "entry-menu")
+    (qt/set! edit :object-name "edit-entry")
+    (qt/set! delete :object-name "delete-entry")
+    (qt/on! edit :triggered
+            (fn [] (let [entry @target]
+                     (editor/open! ctx entry #(t/update-entry! ctx (:id entry) %)))))
+    (qt/on! delete :triggered #(t/delete-entry! ctx (:id @target)))
+    (fn [button entry]
+      (reset! target entry)
+      (qt/set! edit :enabled (some? (:start entry)))
+      (native/with [m QMenu menu b QWidget button]
+        (cpp/.popup m (cpp/.mapToGlobal b (cpp/QPoint (cpp/int 0) (cpp/.height b))))
+        nil))))

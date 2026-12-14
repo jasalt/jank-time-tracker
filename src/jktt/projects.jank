@@ -129,6 +129,7 @@
                     (save! #(app/rename-task svc pid tid name)
                            (fn [_]
                              (swap! model update :tasks rename)
+                             (swap! state assoc-in [:entry-tasks pid tid] name)
                              (qt/set! (qt/find (:tasks ids) field) :text name)
                              (when (or (= pid (get-in @state [:form :project-id]))
                                        (some #(and (= tid (:id %)) (:global %)) (:tasks @model)))

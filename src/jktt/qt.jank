@@ -12,6 +12,7 @@
             [jktt.completion :as completion]
             [jktt.domain :as d]
             [jktt.entry-editor :as editor]
+            [jktt.entry-menu :as entry-menu]
             [jktt.settings :as settings]
             [jktt.statistics :as statistics]
             [jktt.icons :as icons]
@@ -31,7 +32,7 @@
 
 (defn part
   "A widget handle or helper created after ctx (see setup!): :mount :rows
-  :reports :projects :completion."
+  :reports :projects :entry-menu :completion."
   [ctx k]
   (get @(:parts ctx) k))
 
@@ -88,17 +89,59 @@
      [:QScrollArea {:id :scroll :widget-resizable true :stretch 1}]
      [:QLabel {:object-name "status" :text status :word-wrap true}]]))
 
-(defn- entry-row [ctx projects zone enabled e]
-  (let [id (:id e)]
-    [:QWidget {:key id :layout :vbox}
-     [:QLabel {:object-name (str "title-" id) :text (vm/entry-title e)}]
-     [:QLabel {:text (vm/entry-context projects e)}]
-     [:QWidget {:layout :hbox}
-      [:QLabel {:stretch 1 :text (vm/entry-metadata e (:end e) zone)}]
-      (button (str "edit-" id) "Edit" (and enabled (some? (:start e)))
-              #(editor/open! ctx e (fn [patch] (t/update-entry! ctx id patch))))
-      (button (str "continue-" id) "Continue" enabled #(t/continue-entry! ctx id))
-      (button (str "delete-" id) "Delete" enabled #(t/delete-entry! ctx id))]]))
+(defn- inline-field [{:keys [state owner] :as ctx} zone entry enabled field]
+  (let [description? (= field :description)
+        id (:id entry)
+        name (str (if description? "title" (name field)) "-" id)
+        original (get entry field)
+        text (if description? (or original "") (editor/inline-time zone original))
+        save! (fn []
+                (when-let [widget (qt/find owner name)]
+                  (let [input (qt/get widget :text)]
+                    (when (and (not= input text) (not (:busy @state)))
+                      ;; Restore the confirmed value until the provider accepts the edit.
+                      (qt/set! widget :text text)
+                      (let [value (if description? input (editor/parse-inline-time zone original input))
+                            patch (assoc (select-keys entry [:start :end]) field value)]
+                        (if (and value (< (:start patch) (:end patch)))
+                          (t/update-entry! ctx id patch)
+                          (t/show-error! ctx (ex-info "Use HH:MM or HH:MM:SS, with end after start. Use Edit to change dates." {}))))))))]
+    [:QLineEdit (merge {:object-name name :text text :enabled (and enabled (some? (:start entry)))
+                        :frame false :on {:editing-finished save!}
+                        :style-sheet "QLineEdit { padding: 4px; background: transparent; } QLineEdit:hover, QLineEdit:focus { background: palette(alternate-base); }"}
+                       (if description?
+                         {:stretch 3 :placeholder-text "Add description" :accessible-name "Description"}
+                         {:minimum-width 78 :maximum-width 78 :accessible-name (if (= field :start) "Start" "End")
+                          :tool-tip (chrono/format-friendly zone original)}))]))
+
+(defn- entry-row [{:keys [state owner] :as ctx} projects zone enabled e]
+  (let [{:keys [id project-id task-id start end]} e
+        task (when (seq task-id) (or (get-in @state [:entry-tasks project-id task-id])
+                                     (str "Task " (vm/short-id task-id))))
+        project (first (filter #(= project-id (:id %)) projects))
+        client (:client-name project)
+        context (str (when task (str task "  ·  "))
+                     (when (seq client) (str client " / "))
+                     (or (:name project) (vm/entry-context projects e)))
+        more (str "more-" id)]
+    [:QWidget {:key id :layout [:hbox {:margins 6 :spacing 6}]
+               :style-sheet "background-color: palette(base);"}
+     (inline-field ctx zone e enabled :description)
+     [:QLabel {:object-name (str "context-" id) :text context :tool-tip context :text-format :plain-text
+               :stretch 2 :minimum-width 60 :word-wrap true}]
+     (when (and start end)
+       [:QWidget {:id [:times id] :object-name (str "times-" id) :layout [:hbox {:margins 0 :spacing 1}]}
+        (inline-field ctx zone e enabled :start)
+        [:QLabel {:text "–"}]
+        (inline-field ctx zone e enabled :end)])
+     [:QLabel {:object-name (str "duration-" id) :text (chrono/format-clock (d/elapsed e end))
+               :style-sheet "font-weight: bold; padding: 0 6px;"}]
+     [:QPushButton {:id [:continue id] :object-name (str "continue-" id) :flat true :maximum-width 32
+                    :enabled enabled :accessible-name "Continue" :tool-tip "Continue"
+                    :on {:clicked #(t/continue-entry! ctx id)}}]
+     [:QPushButton {:id [:more id] :object-name more :flat true :maximum-width 32 :enabled enabled
+                    :accessible-name "More actions" :tool-tip "More actions"
+                    :on {:clicked #((part ctx :entry-menu) (qt/find owner more) e)}}]]))
 
 (defn- recent-view [{:keys [svc state] :as ctx}]
   (let [{:keys [snapshot busy loaded]} @state
@@ -126,10 +169,16 @@
     (qt/set! (:today ids) :text (str "Today: " (chrono/format-clock
                                                 (d/today-total (cond-> (or history entries) running (conj running)) now zone))))))
 
+(defn- style-rows! [rows width]
+  (doseq [[[kind _] widget] (ui/ids rows)]
+    (if (= kind :times)
+      (qt/set! widget :visible (>= width 760))
+      (when-not (icons/icon? widget) (icons/install! widget kind)))))
+
 (defn- rows-input
   "What recent-view reads, so typing in the form leaves the rows alone."
   [state]
-  (select-keys state [:snapshot :busy :loaded]))
+  (select-keys state [:snapshot :busy :loaded :entry-tasks]))
 
 (defn render! [{:keys [state] :as ctx}]
   (let [{:keys [mount rows rows-shown]} @(:parts ctx)]
@@ -137,6 +186,7 @@
     (let [input (rows-input @state)]
       (when (not= input @rows-shown)
         (ui/render! rows)
+        (style-rows! rows (qt/get (:scroll (ui/ids mount)) :width))
         (reset! rows-shown input))))
   (clock! ctx))
 
@@ -247,6 +297,7 @@
         prefs (settings/mount! (:configs svc) (get-in svc [:clock :zone]))
         queued (atom false)]
     (swap! parts assoc :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx)))
+           :entry-menu (entry-menu/make! ctx)
            :reports (mount-reports! ctx (:target-ms prefs))
            :projects (projects/mount! ctx))
     (add-pages! win (ui/root m) (part ctx :reports) (part ctx :projects) (:root prefs))
@@ -260,6 +311,8 @@
         (cpp/.setBold font (cpp/bool true))
         (cpp/.setFont elapsed font))
       nil)
+    (qt/on-event! (:scroll (ui/ids m)) :resize
+                  (fn [{:keys [width]}] (style-rows! rows width) nil))
     (swap! parts assoc :completion (watch-suggestions! ctx))
     (reset! current ctx)
     (add-watch (:state ctx) ::render

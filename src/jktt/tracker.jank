@@ -42,10 +42,27 @@
                                 :on-error #(deliver nil (ex-message %))
                                 :on-finished (fn [_] (swap! state assoc :busy false))}))
 
+(defn- resolve-entry-tasks!
+  "Look up missing names once per project, independently of the form selector."
+  [{:keys [state svc owner entry-lookup]} entries]
+  (let [known (:entry-tasks @state)
+        projects (distinct (for [{:keys [project-id task-id]} entries
+                                 :when (and (seq project-id) (seq task-id)
+                                            (not (get-in known [project-id task-id])))]
+                             project-id))]
+    (when (seq projects)
+      (task/run! entry-lookup
+                 (fn [{:keys [cancelled?]}]
+                   (into {} (for [pid projects :while (not (cancelled?))]
+                              [pid (try (into {} (map (juxt :id :name) (app/tasks svc pid)))
+                                        (catch cpp/jank.runtime.object_ref _ {}))])))
+                 {:owner owner :on-done #(swap! state update :entry-tasks merge %)}))))
+
 (defn- apply-snapshot! [{:keys [svc state] :as ctx} snapshot]
   (let [was-running (some? (get-in @state [:snapshot :running]))
         running (:running snapshot)]
     (swap! state assoc :snapshot snapshot :loaded true)
+    (resolve-entry-tasks! ctx (:entries snapshot))
     (cond
       running
       (do (swap! state assoc :form (select-keys running [:description :project-id :task-id :billable]))
@@ -61,6 +78,7 @@
   [{:keys [svc state] :as ctx}]
   (when-not (:busy @state)
     (set-busy! ctx "Loading tracker…")
+    (swap! state assoc :entry-tasks {})
     (background! ctx #(app/desktop-snapshot svc)
                  (fn [snapshot error]
                    (if error
@@ -211,7 +229,8 @@
            (fn [{:keys [state]} snapshot]
              ;; Editing a previous entry must not discard a running timer's draft.
              (if (= (:running snapshot) (get-in @state [:snapshot :running]))
-               (swap! state assoc :snapshot snapshot)
+               (do (swap! state assoc :snapshot snapshot)
+                   (resolve-entry-tasks! ctx (:entries snapshot)))
                (apply-snapshot! ctx snapshot)))))
 
 (defn delete-entry! [{:keys [svc] :as ctx} id]
@@ -225,7 +244,7 @@
   (swap! state assoc :status (vm/error-status (or (ex-message e) (pr-str e)))))
 
 (defn tracker [svc owner]
-  {:svc svc :owner owner :lookup (task/latest)
+  {:svc svc :owner owner :lookup (task/latest) :entry-lookup (task/latest)
    :state (atom {:snapshot {:running nil :entries [] :projects []}
                  :loaded false :busy false :status "" :form empty-form
                  :tasks {:items [] :loading false}})})

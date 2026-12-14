@@ -16,7 +16,9 @@
       [:line (+ 8 (* 4.4 dx)) (+ 8 (* 4.4 dy)) (+ 8 (* 7.0 dx)) (+ 8 (* 7.0 dy))])))
 
 (def shapes
-  {:tracker [[:stroke 1.5 true] [:circle 8 8 6.25] [:line 8 4.5 8 8] [:line 8 8 10.5 9.5]]
+  {:continue [[:stroke 1.5 true] [:line 4 2 14 8] [:line 14 8 4 14] [:line 4 14 4 2]]
+   :more [[:fill] [:circle 8 3 1.5] [:circle 8 8 1.5] [:circle 8 13 1.5]]
+   :tracker [[:stroke 1.5 true] [:circle 8 8 6.25] [:line 8 4.5 8 8] [:line 8 8 10.5 9.5]]
    :projects [[:stroke 1.5 true] [:line 1.5 3 6 3] [:line 6 3 8 5] [:line 8 5 14.5 5]
               [:line 14.5 5 14.5 13] [:line 14.5 13 1.5 13] [:line 1.5 13 1.5 3]]
    ;; Document: a page with a folded corner and three text lines.

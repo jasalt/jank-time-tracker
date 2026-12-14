@@ -53,6 +53,16 @@
 (def late {:id "b" :description "late" :project-id "p2"
            :start (at "2026-01-02T09:00:00Z") :end (at "2026-01-02T09:30:00Z") :tags []})
 
+(defn- inline! [field text]
+  (a/type! field text)
+  (qt-test/key! (qt/find (:owner @tracker/current) field) :return))
+
+(defn- row-action! [id action]
+  (a/click! (str "more-" id))
+  (let [win (:owner @tracker/current)]
+    (qt/invoke! (qt/find win "entry-menu") :hide)
+    (qt/invoke! (qt/find win (str action "-entry")) :trigger)))
+
 (defn- status-is [text] #(= text (a/text "status")))
 (defn- running [state] (first (filter #(nil? (:end %)) (vals (:entries @state)))))
 
@@ -74,7 +84,15 @@
         (fn [] (check "projects offered" "No project" (a/text "project"))
           (check "adding a task requires a project" false
                  (qt/get (qt/find (:owner @tracker/current) "tracker-add-task") :enabled)))
-        (fn [] (a/screenshot! "target/screenshots/idle.png"))
+        (wait "task and client beside description" (fn [] (= "Design  ·  Acme / Website" (a/text "context-a"))))
+        (fn [] (a/screenshot! "target/screenshots/idle.png")
+          (let [win (:owner @tracker/current)]
+            (check "row icons" [true true] (mapv (fn [id] (icons/icon? (qt/find win id))) ["continue-a" "more-a"]))
+            (qt/set! win :size {:width 660 :height 720})))
+        (fn [] (let [win (:owner @tracker/current)]
+                 (check "times hidden on narrow rows" false (qt/get (qt/find win "times-a") :visible))
+                 (qt/set! win :size {:width 850 :height 720})))
+        (fn [] (check "times visible again" true (qt/get (qt/find (:owner @tracker/current) "times-a") :visible)))
 
         ;; No queued result can be delivered until this GUI turn ends.
         (fn [] (a/choose! "project" 1) (a/choose! "project" 2) (a/choose! "project" 0))
@@ -130,8 +148,8 @@
                                      "Loading tracker…"))
           (qt/destroy! @tools/logs-window))
         (fn [] (check "migration placeholder" ["Clockify → Kimai" false]
-                 [(a/text "migration-title")
-                  (qt/get (qt/find (:owner @tracker/current) "start-migration") :enabled)]))
+                      [(a/text "migration-title")
+                       (qt/get (qt/find (:owner @tracker/current) "start-migration") :enabled)]))
         (fn [] (check "switcher buttons have painted icons" [true true true true]
                       (mapv (fn [id] (icons/icon? (qt/find (:owner @tracker/current) id)))
                             ["show-tracker" "show-reports" "show-projects" "show-settings"])))
@@ -193,7 +211,7 @@
                  [(a/checked? "show-tracker") (a/checked? "show-reports")
                   (qt/get (qt/find (:owner @tracker/current) "pages") :current-index)
                   (a/text "description")]))
-        (fn [] (a/click! "edit-a")
+        (fn [] (row-action! "a" "edit")
           (check "edit completed entry" ["2026-01-02 08:00:00" "2026-01-02 09:00:00" "01:00:00"]
                  (mapv a/text ["edit-start" "edit-end" "edit-duration"]))
           (a/type! "edit-start" "2026-01-02 08:15:00")
@@ -204,7 +222,7 @@
           (check "zero duration disables save" false (qt/get (qt/find (:owner @tracker/current) "edit-save") :enabled))
           (a/click! "edit-cancel"))
         (fn [] (check "cancel keeps entry" early (get-in @state [:entries "a"]))
-          (a/click! "edit-a")
+          (row-action! "a" "edit")
           (a/type! "edit-duration" "10:00:00")
           (check "longer duration moves start across midnight" "2026-01-01 23:00:00" (a/text "edit-start"))
           (a/click! "edit-save"))
@@ -212,7 +230,7 @@
         (fn [] (check "only start changed" (assoc early :start (at "2026-01-01T23:00:00Z"))
                       (get-in @state [:entries "a"]))
           (check "entry edit keeps draft" "GUI work" (a/text "description")))
-        (fn [] (a/click! "edit-b")
+        (fn [] (row-action! "b" "edit")
           (check "entry metadata" ["late" "No client" "Internal"]
                  (mapv a/text ["edit-description" "edit-client" "edit-project"]))
           (a/type! "edit-description" "review")
@@ -224,12 +242,23 @@
         (wait "edited title" (fn [] (= "review" (a/text "title-b"))))
         (fn [] (check "entry metadata saved" (assoc late :description "review" :project-id "p1" :task-id "t2")
                       (get-in @state [:entries "b"]))
-          (a/click! "edit-b"))
+          (row-action! "b" "edit"))
         (wait "saved task" (fn [] (= "Build" (a/text "edit-task"))))
         (fn [] (a/choose! "edit-client" 0)
           (a/choose! "edit-project" 1))
         (wait "changing project clears task" (fn [] (= "No task" (a/text "edit-task"))))
         (fn [] (a/click! "edit-cancel"))
+        (fn [] (inline! "title-b" "Revised review"))
+        (wait "inline description saved" (fn [] (= "Revised review" (get-in @state [:entries "b" :description]))))
+        (wait "description delivered" (fn [] (= "Revised review" (a/text "title-b"))))
+        (fn [] (inline! "start-b" "09:45")
+          (check "invalid start restored" "09:00:00" (a/text "start-b")))
+        (fn [] (inline! "start-b" "09:05"))
+        (wait "inline start saved" (fn [] (= "00:25:00" (a/text "duration-b"))))
+        (fn [] (inline! "end-b" "09:35:10"))
+        (wait "inline end updates total" (fn [] (= "Total   00:30:10" (a/text "total-2026-01-02"))))
+        (fn [] (check "inline edit keeps task and draft" ["t2" "GUI work"]
+                      [(get-in @state [:entries "b" :task-id]) (a/text "description")]))
         (fn [] (a/choose! "project" 1))
         (wait "the project's tasks" (fn [] (= "No task" (a/text "task"))))
         (fn [] (a/choose! "task" 2))
@@ -287,7 +316,7 @@
         (fn [] (check "the form shows it" "early" (a/text "description")))
         (wait "its task" (fn [] (= "Design" (a/text "task"))))
 
-        (fn [] (a/click! "delete-b"))
+        (fn [] (row-action! "b" "delete"))
         (wait "the delete" (status-is "Deleting entry complete."))
         (fn [] (check "deleted" [false nil] [(a/exists? "continue-b") (get-in @state [:entries "b"])]))
 
