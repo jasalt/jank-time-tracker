@@ -161,8 +161,8 @@
 (defn continue-entry! [{:keys [svc] :as ctx} id]
   (mutate! ctx "Continuing entry…" #(app/continue-entry svc id)))
 
-(defn update-entry-times! [{:keys [svc] :as ctx} id start end]
-  (mutate! ctx "Saving entry…" #(app/update-entry-times svc id start end)
+(defn update-entry! [{:keys [svc] :as ctx} id patch]
+  (mutate! ctx "Saving entry…" #(app/update-entry svc id patch)
            (fn [{:keys [state]} snapshot]
              ;; Editing a previous entry must not discard a running timer's draft.
              (if (= (:running snapshot) (get-in @state [:snapshot :running]))

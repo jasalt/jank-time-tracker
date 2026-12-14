@@ -61,11 +61,11 @@
                                         (select-keys input [:description :project-id :task-id :billable :tags])
                                         {:start start})
                                  (get-in @state [:entries id])))
-     :update-entry-times (op :update-entry-times
-                             (fn [_ entry start end]
-                               (let [updated (assoc entry :start start :end end)]
-                                 (swap! state assoc-in [:entries (:id entry)] updated)
-                                 updated)))
+     :update-entry (op :update-entry
+                       (fn [_ entry patch]
+                         (let [updated (merge entry patch)]
+                           (swap! state assoc-in [:entries (:id entry)] updated)
+                           updated)))
      :delete-entry (op :delete-entry (fn [_ id] (swap! state update :entries dissoc id) nil))}))
 
 (defn clock

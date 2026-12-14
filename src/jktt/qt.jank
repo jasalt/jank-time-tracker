@@ -88,7 +88,7 @@
             [:QWidget {:layout :hbox}
              [:QLabel {:stretch 1 :text (vm/entry-metadata e (:end e) zone)}]
              (button (str "edit-" id) "Edit" (and enabled (some? (:start e)))
-                     #(editor/open! (:owner ctx) zone e (fn [start end] (t/update-entry-times! ctx id start end))))
+                     #(editor/open! ctx e (fn [patch] (t/update-entry! ctx id patch))))
              (button (str "continue-" id) "Continue" enabled #(t/continue-entry! ctx id))
              (button (str "delete-" id) "Delete" enabled #(t/delete-entry! ctx id))]]))
        [:QLabel {:text (if (and busy (not loaded)) "Loading…" "No recent entries.")}])

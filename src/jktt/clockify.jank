@@ -116,12 +116,16 @@
        (map-entry (request c "PUT" (http/url base-url "/workspaces/{}/time-entries/{}" workspace-id entry-id)
                            (timer-body input start))))
 
-     :update-entry-times
-     (fn [workspace-id entry start end]
-       (map-entry (request c "PUT" (http/url base-url "/workspaces/{}/time-entries/{}" workspace-id (:id entry))
-                           (json/write-str (assoc (:clockify-fields entry)
-                                                  "start" (chrono/format-utc-seconds start)
-                                                  "end" (chrono/format-utc-seconds end))))))
+     :update-entry
+     (fn [workspace-id entry {:keys [start end description project-id task-id] :as patch}]
+       (let [body (cond-> (assoc (:clockify-fields entry)
+                                 "start" (chrono/format-utc-seconds start)
+                                 "end" (chrono/format-utc-seconds end))
+                    (contains? patch :description) (assoc "description" description)
+                    (contains? patch :project-id) (assoc "projectId" (not-empty project-id))
+                    (contains? patch :task-id) (assoc "taskId" (not-empty task-id)))]
+         (map-entry (request c "PUT" (http/url base-url "/workspaces/{}/time-entries/{}" workspace-id (:id entry))
+                             (json/write-str body)))))
 
      :delete-entry
      (fn [workspace-id entry-id]

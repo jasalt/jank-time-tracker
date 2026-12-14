@@ -126,9 +126,19 @@
                                           ["PATCH" (str kapi "/timesheets/12")] {"id" 12}})
         c (clockify/backend {:api-key "k" :transport send!})
         k (kimai/backend {:server-url kapi :token "k" :zone {:offset 7200} :transport send!})]
-    ((:update-entry-times c) "w" ((:entry c) "w" "e") start end)
+    ((:update-entry c) "w" ((:entry c) "w" "e") {:start start :end end})
     (is (= (assoc fields "customFields" [cf] "start" "2026-01-02T03:04:05Z" "end" "2026-01-02T04:04:05Z")
            (json/read-str (:body (last @requests)))))
-    ((:update-entry-times k) "default" {:id "12"} start end)
+    ((:update-entry c) "w" ((:entry c) "w" "e")
+     {:start start :end end :description "Revised" :project-id "next" :task-id ""})
+    (is (= (assoc fields "customFields" [cf] "start" "2026-01-02T03:04:05Z" "end" "2026-01-02T04:04:05Z"
+                  "description" "Revised" "projectId" "next" "taskId" nil)
+           (json/read-str (:body (last @requests)))))
+    ((:update-entry k) "default" {:id "12"}
+     {:start start :end end :project-id "5" :task-id "6" :description ""})
+    (is (= {"begin" "2026-01-02T05:04:05+02:00" "end" "2026-01-02T06:04:05+02:00"
+            "project" 5 "activity" 6 "description" ""}
+           (json/read-str (:body (last @requests)))))
+    ((:update-entry k) "default" {:id "12"} {:start start :end end})
     (is (= {"begin" "2026-01-02T05:04:05+02:00" "end" "2026-01-02T06:04:05+02:00"}
            (json/read-str (:body (last @requests)))))))

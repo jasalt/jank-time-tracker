@@ -57,7 +57,7 @@
     (n/with [combo QComboBox c]
       (cpp/.activated combo (cpp/cast cpp/int index)) nil)))
 (defn text [name]
-  (qt/get (widget name) (if (#{"project" "task"} name) :current-text :text)))
+  (qt/get (widget name) (if (#{"project" "task" "edit-client" "edit-project" "edit-task"} name) :current-text :text)))
 (defn screenshot! [path]
   (n/with [w QWidget (:owner @tracker/current)]
     (when-not (cpp/.save (cpp/.grab w) (cpp/jqt.conv.to_qstring path))

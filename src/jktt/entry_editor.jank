@@ -3,7 +3,10 @@
             [cljn-qt.core :as qt]
             [cljn-qt.native :as native]
             [cljn-qt.ui :as ui]
+            [cljn-qt.task :as task]
+            [jktt.app :as app]
             [jktt.chrono :as chrono]
+            [jktt.domain :as d]
             [jktt.view-model :as vm])
   (:include "cljn_qt/typed.hpp" "QDialog"))
 
@@ -27,7 +30,15 @@
 
 (defn- editor-view [zone {:keys [start end] :as entry}]
   [:QWidget {:layout :vbox :minimum-width 380}
-   [:QLabel {:text (vm/entry-title entry) :text-format :plain-text :word-wrap true}]
+   [:QLabel {:text "Description"}]
+   [:QLineEdit {:id :description :object-name "edit-description" :text (or (:description entry) "")}]
+   [:QLabel {:text "Client"}]
+   [:QComboBox {:id :client :object-name "edit-client"}]
+   [:QLabel {:text "Project"}]
+   [:QComboBox {:id :project :object-name "edit-project"}]
+   [:QLabel {:text "Task / activity"}]
+   [:QComboBox {:id :task :object-name "edit-task"}]
+   [:QLabel {:id :task-error :text-format :plain-text :word-wrap true}]
    [:QLabel {:text "Start (YYYY-MM-DD HH:MM:SS)"}]
    [:QLineEdit {:id :start :object-name "edit-start" :text (stamp zone start)}]
    [:QLabel {:text "End (YYYY-MM-DD HH:MM:SS)"}]
@@ -63,10 +74,75 @@
         (qt/set! (:duration ids) :text (chrono/format-clock (- end start))))
       [start end])))
 
-(defn open! [parent zone entry save!]
-  (let [dialog (native/make QDialog parent)
+(defn- choices! [widget options selected]
+  (qt/set-items! widget (mapv :label options))
+  (qt/set! widget :current-index (vm/index-of options selected)))
+
+(defn- task-selector! [dialog ids svc selection]
+  (let [lookup (task/latest)
+        widget (:task ids)
+        options (atom [])
+        show! (fn [tasks]
+                (let [{:keys [project-id task-id]} @selection]
+                  (reset! options (vm/task-options tasks task-id))
+                  (choices! widget @options task-id)
+                  (qt/set! widget :enabled (boolean (seq project-id)))))]
+    (qt/on! widget :activated
+            (fn [i] (swap! selection assoc :task-id (:id (nth @options i)))))
+    (fn [project-id]
+      (qt/set! (:task-error ids) :text "")
+      (if (seq project-id)
+        (do (qt/set! widget :enabled false)
+            (qt/set-items! widget [vm/loading-tasks])
+            (task/run! lookup (fn [_] (app/tasks svc project-id))
+                       {:owner dialog :on-done show!
+                        :on-error (fn [e]
+                                    (show! [])
+                                    (qt/set! (:task-error ids) :text (ex-message e)))}))
+        (do (when-let [pending @lookup] (task/cancel! pending))
+            (show! []))))))
+
+(defn- project-selector! [dialog ids {:keys [state svc]} entry]
+  (let [pid (or (:project-id entry) "")
+        projects (get-in @state [:snapshot :projects])
+        current (first (filter #(= pid (:id %)) projects))
+        projects (cond-> (vec projects)
+                   (and (seq pid) (not current))
+                   (conj {:id pid :name (str "Project " (vm/short-id pid))}))
+        client #(if (str/blank? (:client-name %)) "" (:client-name %))
+        groups (group-by client projects)
+        clients (into [{:id "" :label "No client"}]
+                      (map (fn [c] {:id c :label c}) (sort (remove empty? (keys groups)))))
+        selection (atom {:project-id pid :task-id (or (:task-id entry) "")})
+        load! (task-selector! dialog ids svc selection)
+        options (atom [])
+        select! (fn [id]
+                  (when (not= id (:project-id @selection))
+                    (reset! selection {:project-id id :task-id ""})
+                    (load! id)))
+        show! (fn [c selected]
+                (let [opts (vm/project-options (get groups c))]
+                  ;; A named client must have a project: only unassigned
+                  ;; entries can use the No project choice.
+                  (reset! options (if (seq c) (vec (rest opts)) opts))
+                  (choices! (:project ids) @options selected)))]
+    (choices! (:client ids) clients (client current))
+    (show! (client current) pid)
+    (load! pid)
+    (qt/on! (:client ids) :current-index-changed
+            (fn [i]
+              (show! (:id (nth clients i)) nil)
+              (select! (:id (first @options)))))
+    (qt/on! (:project ids) :activated (fn [i] (select! (:id (nth @options i)))))
+    selection))
+
+(defn open! [{:keys [owner svc] :as ctx} entry save!]
+  (let [zone (get-in svc [:clock :zone])
+        kimai? (= d/kimai (d/provider-name (app/config svc)))
+        dialog (native/make QDialog owner)
         _ (cpp/jqt.set_layout dialog "vbox")
         {:keys [ids]} (ui/build (editor-view zone entry) dialog)
+        selection (project-selector! dialog ids ctx entry)
         times (atom (sync! ids zone entry :start))]
     (qt/set! dialog :window-title "Edit entry")
     (doseq [field [:start :end :duration]]
@@ -74,9 +150,19 @@
               (fn [_] (reset! times (sync! ids zone entry field)))))
     (qt/on! (:cancel ids) :clicked #(qt/invoke! dialog :reject))
     (qt/on! (:save ids) :clicked
-            #(when-let [[start end] @times]
-               (qt/invoke! dialog :accept)
-               (save! start end)))
+            (fn []
+              (when-let [[start end] @times]
+                (let [{:keys [project-id task-id]} @selection
+                      description (qt/get (:description ids) :text)
+                      changed? (not= project-id (or (:project-id entry) ""))
+                      patch (cond-> {:start start :end end}
+                              (not= description (or (:description entry) "")) (assoc :description description)
+                              changed? (assoc :project-id project-id)
+                              (or changed? (not= task-id (or (:task-id entry) ""))) (assoc :task-id task-id))]
+                  (if (and kimai? (or (empty? project-id) (empty? task-id)))
+                    (qt/set! (:error ids) :text "Kimai requires a project and activity.")
+                    (do (qt/invoke! dialog :accept)
+                        (save! patch)))))))
     (native/with [box QDialog dialog]
                  (cpp/.setAttribute box cpp/Qt.WA_DeleteOnClose)
                  (cpp/.open box) nil)))
