@@ -1,0 +1,39 @@
+(ns jktt.log
+  "In-memory notification log: what the status line said, and handler
+  errors. Bounded, newest last. No Qt, so it is testable headless."
+  (:require [clojure.string :as str]
+            [jktt.chrono :as chrono]))
+
+(def capacity 1000)
+
+(defonce events (atom []))
+
+(defn level [message]
+  (cond (str/starts-with? message "Error:") :error
+        (str/ends-with? message "…") :progress
+        :else :info))
+
+(defn record!
+  "Append {:at :level :message}. Blank messages are not events."
+  ([message] (record! message (level message)))
+  ([message lvl]
+   (when-not (str/blank? message)
+     (swap! events (fn [es]
+                     (let [es (conj es {:at (chrono/now-ms) :level lvl :message message})]
+                       (if (> (count es) capacity) (subvec es (- (count es) capacity)) es)))))
+   nil))
+
+(defn clear! [] (reset! events []) nil)
+
+(defn format-event [zone {:keys [at level message]}]
+  (str (subs (chrono/format-offset zone at) 11 19) "  "
+       (case level :error "ERROR   " :progress "...     " "INFO    ")
+       message))
+
+(defn watch-status!
+  "Record every change of `state`'s :status."
+  [state]
+  (add-watch state ::status
+             (fn [_ _ old new]
+               (when (not= (:status old) (:status new))
+                 (record! (:status new))))))

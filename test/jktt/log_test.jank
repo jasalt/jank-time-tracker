@@ -1,0 +1,30 @@
+(ns jktt.log-test
+  (:require [clojure.test :refer [deftest is]]
+            [jktt.log :as log]))
+
+(deftest levels
+  (is (= :error (log/level "Error: start timer: offline")))
+  (is (= :progress (log/level "Starting timer…")))
+  (is (= :info (log/level "Starting timer complete."))))
+
+(deftest records-status-changes
+  (log/clear!)
+  (let [state (atom {:status ""})]
+    (log/watch-status! state)
+    (swap! state assoc :status "Starting timer…")
+    (swap! state assoc :busy true)                ; not a status change
+    (swap! state assoc :status "Starting timer complete.")
+    (swap! state assoc :status "")                ; blank: not an event
+    (is (= [[:progress "Starting timer…"] [:info "Starting timer complete."]]
+           (mapv (juxt :level :message) @log/events)))))
+
+(deftest bounded
+  (log/clear!)
+  (dotimes [i (+ 5 log/capacity)] (log/record! (str "m" i)))
+  (is (= log/capacity (count @log/events)))
+  (is (= "m5" (:message (first @log/events))))
+  (log/clear!))
+
+(deftest formats
+  (is (= "10:00:00  ERROR   Error: x"
+         (log/format-event {:offset 0} {:at 1767348000000 :level :error :message "Error: x"}))))
