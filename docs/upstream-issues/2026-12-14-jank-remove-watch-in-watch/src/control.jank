@@ -1,0 +1,8 @@
+;; Control: the same watch without touching the atom's watches. Works.
+(ns control)
+
+(defn -main [& _]
+  (let [a (atom 0)]
+    (add-watch a :once (fn [_ _ _ _] (println "called")))
+    (swap! a inc)
+    (println "done")))

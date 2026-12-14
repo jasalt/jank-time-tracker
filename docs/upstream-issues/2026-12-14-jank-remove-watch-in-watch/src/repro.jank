@@ -1,0 +1,9 @@
+;; A one-shot watch: it removes itself when called. Clojure prints "removed"
+;; and "done"; jank hangs in remove-watch.
+(ns repro)
+
+(defn -main [& _]
+  (let [a (atom 0)]
+    (add-watch a :once (fn [k r _ _] (remove-watch r k) (println "removed")))
+    (swap! a inc)
+    (println "done")))

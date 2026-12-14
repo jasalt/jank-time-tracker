@@ -1,0 +1,8 @@
+;; A watch that adds another watch to the same atom. Hangs the same way.
+(ns add)
+
+(defn -main [& _]
+  (let [a (atom 0)]
+    (add-watch a :first (fn [_ r _ _] (add-watch r :second (fn [& _])) (println "added")))
+    (swap! a inc)
+    (println "done")))
