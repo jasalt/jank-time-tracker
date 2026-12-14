@@ -15,6 +15,7 @@
             [jktt.statistics :as statistics]
             [jktt.icons :as icons]
             [jktt.log :as log]
+            [jktt.tools :as tools]
             [jktt.reports :as reports]
             [jktt.tracker :as t]
             [jktt.view-model :as vm])

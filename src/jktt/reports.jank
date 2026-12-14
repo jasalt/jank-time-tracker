@@ -15,8 +15,9 @@
     (mapv (fn [c] {:label c :id c}) clients)))
 
 (defn report-stats
-  [{:keys [entries history projects running]} now zone {:keys [unit offset]} client-name]
-  (let [bounds (case unit
+  [{:keys [entries history projects running]} now zone range client-name]
+  (let [{:keys [unit offset]} range
+        bounds (case unit
                  :week (chrono/week-boundaries zone now offset)
                  :month (chrono/month-boundaries zone now offset))
         range-end (min now (last bounds))
@@ -87,11 +88,11 @@
         state-ref (atom (read-report))
         u (ui/mount! nil #(let [{:keys [clients report]} @state-ref]
                             (content-view clients @client-index @range-index report zone))
-                    {:watch [state-ref client-index range-index]})
+                     {:watch [state-ref client-index range-index]})
         {:keys [root ids]} (ui/build [:QWidget {:layout [:vbox {:margins 0}]}
                                       [:QScrollArea {:id :area :widget-resizable true}]])]
     (native/with [area QScrollArea (:area ids) contents QWidget (ui/root u)]
-      (cpp/.setWidget area contents) nil)
+                 (cpp/.setWidget area contents) nil)
     (let [refresh! (fn []
                      (let [next (read-report)]
                        (when (not= next @state-ref)
@@ -99,9 +100,9 @@
                          (when (>= @client-index (count (:clients next)))
                            (reset! client-index (max 0 (dec (count (:clients next))))))
                          (ui/render! u))))]
-      (qt/on! (:client-combo ids) :current-index-changed
+      (qt/on! (:client-combo (ui/ids u)) :current-index-changed
               (fn [i] (reset! client-index i) (refresh!)))
-      (qt/on! (:range-combo ids) :current-index-changed
+      (qt/on! (:range-combo (ui/ids u)) :current-index-changed
               (fn [i] (reset! range-index i) (refresh!)))
       {:root root
        :refresh! refresh!})))
