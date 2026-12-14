@@ -204,6 +204,46 @@
          n (days-in-month year month)]
      (mapv #(day-start zone start %) (range (inc n))))))
 
+;; Local calendar dates are [year month day] vectors; they compare in order.
+
+(defn local-date
+  "The [year month day] in `zone` at instant `ms`."
+  [zone ms]
+  (let [{:keys [year month day]} (civil ms (offset-at zone ms))]
+    [year month day]))
+
+(defn date+
+  "The date `n` days after `date`."
+  [[y m d] n]
+  (let [{:keys [year month day]} (civil (mul (+ (days-from-civil y m d) n) 86400000) 0)]
+    [year month day]))
+
+(defn days-between [[y1 m1 d1] [y2 m2 d2]]
+  (- (days-from-civil y2 m2 d2) (days-from-civil y1 m1 d1)))
+
+(defn weekday
+  "0 for Monday through 6 for Sunday. 1970-01-01 was a Thursday."
+  [[y m d]]
+  (mod (+ 3 (days-from-civil y m d)) 7))
+
+(defn month-days [year month]
+  (days-in-month year month))
+
+(defn date-start
+  "The instant `date` begins in `zone`. In :local, mktime resolves summer time."
+  [zone [y m d]]
+  (if (= :local zone)
+    (let [tm (cpp/std.tm.)]
+      (cpp/= (.-tm_year tm) (cpp/cast cpp/int (- y 1900)))
+      (cpp/= (.-tm_mon tm) (cpp/cast cpp/int (dec m)))
+      (cpp/= (.-tm_mday tm) (cpp/cast cpp/int d))
+      (cpp/= (.-tm_hour tm) 0)
+      (cpp/= (.-tm_min tm) 0)
+      (cpp/= (.-tm_sec tm) 0)
+      (cpp/= (.-tm_isdst tm) -1)
+      (mul (cpp/mktime (cpp/& tm)) 1000))
+    (mul (add (mul (days-from-civil y m d) 86400) (- (:offset zone))) 1000)))
+
 (defn format-minutes
   "`2006-01-02 15:04` in `zone`, as the CLI entry list shows it."
   [zone ms]

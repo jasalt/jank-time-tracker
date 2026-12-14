@@ -106,6 +106,19 @@
        (is (= "2026-04-01T00:00:00+03:00" (chrono/format-offset :local (last march))))
        (is (= 82800000 (- (nth march 29) (nth march 28))) "23-hour DST day"))))
 
+(deftest calendar-dates
+  (is (= [2026 1 2] (chrono/local-date {:offset 7200} t)))
+  (is (= [[2024 2 29] [2024 3 1] [2025 12 31]]
+         [(chrono/date+ [2024 2 28] 1) (chrono/date+ [2024 2 28] 2) (chrono/date+ [2026 1 1] -1)]))
+  (is (= [365 366] [(chrono/days-between [2026 1 1] [2027 1 1]) (chrono/days-between [2024 1 1] [2025 1 1])]))
+  (is (= [0 4 6] (mapv chrono/weekday [[2026 3 30] [2026 1 2] [2026 1 4]])))
+  (is (= [29 28] [(chrono/month-days 2024 2) (chrono/month-days 2026 2)]))
+  (is (= (chrono/parse-timestamp "2026-01-01T22:00:00Z") (chrono/date-start {:offset 7200} [2026 1 2])))
+  (with-tz "EET-2EEST,M3.5.0/3,M10.5.0/4"
+    #(is (= ["2026-03-29T00:00:00+02:00" "2026-03-30T00:00:00+03:00"]
+            (mapv (fn [d] (chrono/format-offset :local (chrono/date-start :local d)))
+                  [[2026 3 29] [2026 3 30]])))))
+
 (deftest display-formats
   (is (= "2026-01-02 05:04" (chrono/format-minutes {:offset 7200} t)))
   (is (= "Fri Jan 02, 5:04 AM" (chrono/format-friendly {:offset 7200} t)))
