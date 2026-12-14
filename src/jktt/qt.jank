@@ -10,6 +10,7 @@
             [jktt.domain :as d]
             [jktt.settings :as settings]
             [jktt.statistics :as statistics]
+            [jktt.tools :as tools]
             [jktt.tracker :as t]
             [jktt.view-model :as vm])
   (:include "cstdlib" "cljn_qt/typed.hpp" "QFont"))
@@ -101,7 +102,7 @@
     (clock! ctx)
     (qt/later! 1000 #(tick! ctx))))
 
-(defn- add-pages! [win tracker-root stats settings-root]
+(defn- add-pages! [win tracker-root stats settings-root tools-root]
   (let [pages (qt/make :QStackedWidget {:object-name "pages"})
         tab (fn [id text index]
               [:QPushButton {:object-name id :text text :auto-exclusive true
@@ -111,14 +112,17 @@
                [:QWidget {:stretch 1}]
                (tab "show-tracker" "◷  Time Tracker" 0)
                (tab "show-statistics" "▥  Statistics" 1)
-               (tab "show-settings" "⚙  Settings" 2)
+               (tab "show-tools" "⚒  Tools" 2)
+               (tab "show-settings" "⚙  Settings" 3)
                [:QWidget {:stretch 1}]] win)
     (qt/add! win pages {:stretch 1})
     (qt/on! pages :current-changed (fn [index] (when (= index 1) ((:refresh! stats)))))
     (native/with [stack QStackedWidget pages tracker QWidget tracker-root
-                  statistics QWidget (:root stats) preferences QWidget settings-root]
+                  statistics QWidget (:root stats) utilities QWidget tools-root
+                  preferences QWidget settings-root]
       (cpp/.addWidget stack tracker)
       (cpp/.addWidget stack statistics)
+      (cpp/.addWidget stack utilities)
       (cpp/.addWidget stack preferences)
       nil)))
 
@@ -132,7 +136,7 @@
         ctx (assoc ctx :stats (statistics/mount! ctx (:target-ms prefs))
                    :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx))))
         queued (atom false)]
-    (add-pages! win (ui/root m) (:stats ctx) (:root prefs))
+    (add-pages! win (ui/root m) (:stats ctx) (:root prefs) (tools/mount!))
     (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)
                   elapsed QLabel (:elapsed (ui/ids m))]
       (cpp/.setWidget area contents)

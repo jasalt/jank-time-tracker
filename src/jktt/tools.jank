@@ -1,0 +1,20 @@
+(ns jktt.tools
+  "Desktop maintenance tools. Migration is a placeholder: nothing is read or
+  written yet."
+  (:require [cljn-qt.ui :as ui]))
+
+(defn view []
+  [:QWidget {:layout :vbox}
+   [:QGroupBox {:title "Migration" :layout :vbox}
+    [:QLabel {:object-name "migration-title" :text "Clockify → Kimai"}]
+    [:QLabel {:word-wrap true
+              :text (str "Copy time entries, clients, projects and tasks from Clockify "
+                         "to a Kimai server. Not available yet.")}]
+    [:QWidget {:layout [:hbox {:margins 0}]}
+     [:QWidget {:stretch 1}]
+     [:QPushButton {:object-name "start-migration" :text "Start migration…" :enabled false
+                    :tool-tip "Coming soon"}]]]
+   [:QWidget {:stretch 1}]])
+
+(defn mount! []
+  (:root (ui/build (view))))

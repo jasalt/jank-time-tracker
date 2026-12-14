@@ -86,6 +86,10 @@
           (a/screenshot! "target/screenshots/statistics.png"))
         (fn [] (a/click! "show-settings") (a/toggle! "target-enabled") (a/click! "show-statistics")
           (check "target disabled" "" (a/text "week-goal")))
+        (fn [] (a/click! "show-tools")
+          (check "migration placeholder" ["Clockify → Kimai" false]
+                 [(a/text "migration-title")
+                  (qt/get (qt/find (:owner @tracker/current) "start-migration") :enabled)]))
         (fn [] (a/click! "show-tracker")
           (check "tracker retains draft" [true false 0 "GUI work"]
                  [(a/checked? "show-tracker") (a/checked? "show-statistics")
