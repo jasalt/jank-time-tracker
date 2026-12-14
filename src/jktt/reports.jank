@@ -1,0 +1,107 @@
+(ns jktt.reports
+  "Client-specific listing of work items (hours summed per task) with range selection."
+  (:require [clojure.string :as str]
+            [cljn-qt.core :as qt]
+            [cljn-qt.ui :as ui]
+            [cljn-qt.native :as native]
+            [jktt.chrono :as chrono]
+            [jktt.view-model :as vm])
+  (:include "cljn_qt/typed.hpp"))
+
+(defn- client-options [projects]
+  (let [clients (sort (distinct (map (fn [{:keys [client-name]}]
+                                       (if (str/blank? client-name) "No client" client-name))
+                                     projects)))]
+    (mapv (fn [c] {:label c :id c}) clients)))
+
+(defn report-stats
+  [{:keys [entries history projects running]} now zone {:keys [unit offset]} client-name]
+  (let [bounds (case unit
+                 :week (chrono/week-boundaries zone now offset)
+                 :month (chrono/month-boundaries zone now offset))
+        range-end (min now (last bounds))
+        project-map (into {} (map (juxt :id identity) projects))
+        rows (for [{:keys [start end project-id task-id] :as e} (cond-> (or history entries) running (conj running))
+                   :when start
+                   :let [from (max start (first bounds)) to (min range-end (or end now))]
+                   :when (< from to)
+                   :let [project (project-map project-id)
+                         client (let [c (:client-name project)]
+                                  (if (str/blank? c) "No client" c))]
+                   :when (= client client-name)]
+               {:from from :to to :ms (- to from)
+                :project (or (:name project) (vm/entry-context [] e))
+                :task (or task-id "No task")
+                :title (vm/entry-title e)})
+        task-groups (group-by :task rows)
+        tasks (mapv (fn [[task items]]
+                      {:task task
+                       :ms (reduce + 0 (map :ms items))
+                       :items (sort-by :from > items)})
+                    (sort-by (fn [[_ items]] (- (reduce + 0 (map :ms items)))) task-groups))]
+    {:total (reduce + 0 (map :ms tasks))
+     :tasks tasks}))
+
+(defn- content-view [clients client-index range-index {:keys [total tasks]} zone]
+  [:QWidget {:layout [:vbox {:margins 0}]}
+   [:QWidget {:layout [:hbox]}
+    [:QLabel {:text "Client"}]
+    [:QComboBox {:id :client-combo :object-name "reports-client"
+                 :items (mapv :label clients)
+                 :current-index client-index}]
+    [:QLabel {:text "Range"}]
+    [:QComboBox {:id :range-combo :object-name "reports-range"
+                 :items (mapv :label vm/ranges)
+                 :current-index range-index}]
+    [:QWidget {:stretch 1}]
+    [:QLabel {:id :reports-total :object-name "reports-total"
+              :text (str "Total   " (chrono/format-clock total))}]]
+   (if (seq clients)
+     [:QScrollArea {:id :area :widget-resizable true :stretch 1}
+      [:QWidget {:layout :vbox}
+       (if (seq tasks)
+         (for [{:keys [task ms items]} tasks]
+           [:QGroupBox {:key task :title (str task " — " (chrono/format-clock ms)) :layout :vbox}
+            (for [{:keys [from title project]} items]
+              [:QWidget {:layout [:hbox {:margins 0}]}
+               [:QLabel {:text (chrono/format-minutes zone from)}]
+               [:QLabel {:text (str project "  ·  " title) :text-format :plain-text
+                         :word-wrap true :stretch 1}]])])
+         [:QLabel {:text "No time tracked for this client in this period." :alignment #{:align-center}}])
+       [:QWidget {:stretch 1}]]]
+     [:QWidget {:stretch 1}
+      [:QLabel {:text "No clients found." :alignment #{:align-center}}]])])
+
+(defn mount! [{:keys [svc state]}]
+  (let [{:keys [zone now]} (:clock svc)
+        client-index (atom 0)
+        range-index (atom 0)
+        get-clients #(client-options (:projects (:snapshot @state)))
+        read-report (fn []
+                      (let [clients (get-clients)
+                            c (nth clients @client-index nil)
+                            client-name (or (:label c) "")
+                            range (nth vm/ranges @range-index)]
+                        {:clients clients
+                         :report (report-stats (:snapshot @state) (now) zone range client-name)}))
+        state-ref (atom (read-report))
+        u (ui/mount! nil #(let [{:keys [clients report]} @state-ref]
+                            (content-view clients @client-index @range-index report zone))
+                    {:watch [state-ref client-index range-index]})
+        {:keys [root ids]} (ui/build [:QWidget {:layout [:vbox {:margins 0}]}
+                                      [:QScrollArea {:id :area :widget-resizable true}]])]
+    (native/with [area QScrollArea (:area ids) contents QWidget (ui/root u)]
+      (cpp/.setWidget area contents) nil)
+    (let [refresh! (fn []
+                     (let [next (read-report)]
+                       (when (not= next @state-ref)
+                         (reset! state-ref next)
+                         (when (>= @client-index (count (:clients next)))
+                           (reset! client-index (max 0 (dec (count (:clients next))))))
+                         (ui/render! u))))]
+      (qt/on! (:client-combo ids) :current-index-changed
+              (fn [i] (reset! client-index i) (refresh!)))
+      (qt/on! (:range-combo ids) :current-index-changed
+              (fn [i] (reset! range-index i) (refresh!)))
+      {:root root
+       :refresh! refresh!})))

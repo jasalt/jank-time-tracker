@@ -78,17 +78,3 @@
 
 (defn mount! [zone]
   (:root (ui/build (view zone))))
-
-(defn reports-view
-  "Placeholder page for future reports."
-  []
-  [:QWidget {:layout :vbox}
-   [:QGroupBox {:title "Reports" :layout :vbox}
-    [:QLabel {:object-name "reports-title" :text "Reports"}]
-    [:QLabel {:word-wrap true
-              :text "Reports and exports of tracked time. Not available yet."}]]
-   [:QWidget {:stretch 1}]])
-
-(defn mount-reports!
-  []
-  (:root (ui/build (reports-view))))

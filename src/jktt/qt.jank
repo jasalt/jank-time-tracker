@@ -15,7 +15,7 @@
             [jktt.statistics :as statistics]
             [jktt.icons :as icons]
             [jktt.log :as log]
-            [jktt.tools :as tools]
+            [jktt.reports :as reports]
             [jktt.tracker :as t]
             [jktt.view-model :as vm])
   (:include "cstdlib" "cljn_qt/typed.hpp" "QFont"))
@@ -124,7 +124,7 @@
     (qt/invoke! timer :start)
     timer))
 
-(defn- add-pages! [win tracker-root stats settings-root tools-root reports-root]
+(defn- add-pages! [win tracker-root stats settings-root tools-root reports]
   (let [pages (qt/make :QStackedWidget {:object-name "pages"})
         tab (fn [id text index]
               [:QPushButton {:id id :object-name (name id) :text text :auto-exclusive true
@@ -150,10 +150,11 @@
             width (reduce max (map #(:width (qt/get % :size-hint)) buttons))]
         (doseq [b buttons] (qt/set! b :minimum-width width))))
     (qt/add! win pages {:stretch 1})
-    (qt/on! pages :current-changed (fn [index] (when (= index 1) ((:refresh! stats)))))
+    (qt/on! pages :current-changed (fn [index] (when (= index 1) ((:refresh! stats)))
+                                                (when (= index 3) ((:refresh! reports)))))
     (native/with [stack QStackedWidget pages tracker QWidget tracker-root
                   statistics QWidget (:root stats) utilities QWidget tools-root
-                  reports QWidget reports-root
+                  reports QWidget (:root reports)
                   preferences QWidget settings-root]
       (cpp/.addWidget stack tracker)
       (cpp/.addWidget stack statistics)
@@ -196,10 +197,11 @@
         prefs (settings/mount! (:configs svc))
         queued (atom false)]
     (swap! parts assoc :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx)))
-           :stats (statistics/mount! ctx (:target-ms prefs)))
+           :stats (statistics/mount! ctx (:target-ms prefs))
+           :reports (reports/mount! ctx))
     (add-pages! win (ui/root m) (part ctx :stats) (:root prefs)
                 (tools/mount! (get-in svc [:clock :zone]))
-                (tools/mount-reports!))
+                (part ctx :reports))
     (log/watch-status! (:state ctx))
     (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)
                   elapsed QLabel (:elapsed (ui/ids m))]
