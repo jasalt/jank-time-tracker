@@ -22,6 +22,29 @@
     (is (= "Fri Jan 02, 3:04 PM · 01:00:00"
            (vm/entry-metadata {:start start :end (+ start 3600000)} 0 {:offset 0})))))
 
+(deftest description-suggestions
+  (let [projects [{:id "p1" :name "Web" :client-name "Acme"} {:id "p2" :name "API" :client-name "Globex"}]
+        history [{:id "5" :description "Code review" :project-id "p1" :task-id "t1" :billable true :start 500}
+                 {:id "4" :description "Code review" :project-id "p2" :task-id "t9" :start 400}
+                 {:id "3" :description "Code review" :project-id "p1" :task-id "t2" :start 300}
+                 {:id "2" :description "  " :project-id "p1" :start 200}
+                 {:id "1" :description "Standup" :project-id "" :start 100}]
+        running {:id "6" :description "Planning" :project-id "gone" :start 600}
+        s (vm/description-suggestions {:history history :entries [] :projects projects :running running})]
+    (is (= [["Planning" "gone" ""] ["Code review" "p1" "t1"] ["Code review" "p2" "t9"] ["Standup" "" ""]]
+           (mapv (juxt :description :project-id :task-id) s))
+        "one per description and project, newest first, with the newest task")
+    (is (= ["Planning — Project gone" "Code review — Web (Acme)" "Code review — API (Globex)"
+            "Standup — No project"]
+           (mapv :label s)))
+    (is (= [true false] (mapv :billable (take 2 (rest s)))))
+    (is (= ["Code review" "Code review"] (mapv :description (vm/matching-suggestions s "REVIEW")))
+        "case-insensitive, anywhere in the description")
+    (is (= 4 (count (vm/matching-suggestions s ""))))
+    (is (= [] (vm/matching-suggestions s "nothing")))
+    (is (= ["Standup"] (mapv :description (vm/description-suggestions {:entries [{:description "Standup"}]})))
+        "without history, the recent entries")))
+
 (deftest plot-y
   ;; 10h axis on a 372px plot: ms * px exceeds 32 bits.
   (is (= 400 (vm/plot-y 400 372 36000000 0)))

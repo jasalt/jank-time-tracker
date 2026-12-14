@@ -1,0 +1,72 @@
+(ns jktt.completion
+  "Description completion: a native QCompleter over a list model of
+  vm/description-suggestions. Qt filters (contains, ignoring case) and shows
+  the popup; the model reads suggestions from an atom, so it works only on the
+  snapshot in memory and never makes requests."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.model :as model]
+            [cljn-qt.native :as native])
+  (:include "cljn_qt/typed.hpp" "QCompleter" "QAbstractItemView"))
+
+(native/defctor QCompleter [QObject*])
+(native/defnative QCompleter)
+(native/defnative QAbstractItemModel)
+(native/defnative QAbstractItemView)
+
+(def ^:private row-role 256)
+
+(defn install!
+  "Complete line edit `edit` from `suggestions` (an atom of
+  vm/description-suggestions). The popup lists each suggestion's :label and
+  completes its :description; (chosen! suggestion) runs on activation.
+  Returns {:completer id :model id :reset! (fn [])}, where reset! makes the
+  model reread the atom."
+  [edit suggestions chosen!]
+  (let [m (model/make {:row-count (fn [_] (count @suggestions))
+                       :data (fn [_ {:keys [row]} role]
+                               (when-let [s (get @suggestions row)]
+                                 (case role
+                                   :display (:label s)
+                                   :edit (:description s)
+                                   :tool-tip (:label s)
+                                   (when (= row-role role) row))))}
+                      edit)
+        c (native/make QCompleter edit)]
+    (native/with [completer QCompleter c items QAbstractItemModel m line QLineEdit edit]
+      (cpp/.setModel completer items)
+      (cpp/.setCompletionRole completer (cpp/int 2))
+      (cpp/.setFilterMode completer cpp/Qt.MatchContains)
+      (cpp/.setCaseSensitivity completer cpp/Qt.CaseInsensitive)
+      (cpp/.setMaxVisibleItems completer (cpp/int 10))
+      (cpp/.setCompleter line completer)
+      nil)
+    ;; The index is in the completer's filtered model; its row role says which
+    ;; suggestion it is.
+    (qt/on! c "activated(QModelIndex)"
+                     (fn [{:keys [row column model]}]
+                       (let [i (native/with [items QAbstractItemModel model]
+                                 (cpp/.toInt (cpp/.data items (cpp/.index items (cpp/int row) (cpp/int column))
+                                                        (cpp/int row-role))))]
+                         (when-let [s (get @suggestions i)] (chosen! s)))))
+    {:completer c :model m
+     :reset! #(model/reset! m (fn []))}))
+
+(defn popup-open?
+  "Whether line edit `edit` has a completer whose popup is showing. Qt
+  gives a key to the line edit before the completer acts on it, so Return
+  that picks a suggestion also emits returnPressed: check this there."
+  [edit]
+  (native/with [line QLineEdit edit]
+    (let [c (cpp/.completer line)]
+      (and (cpp/!= c cpp/nullptr) (cpp/.isVisible (cpp/.popup c))))))
+
+(defn popup-rows
+  "The labels the popup lists now (for tests)."
+  [{:keys [completer]}]
+  (native/with [c QCompleter completer]
+    (let [items (cpp/.completionModel c)
+          n (cpp/.rowCount items)]
+      (loop [i 0 out []]
+        (if (< i n)
+          (recur (inc i) (conj out (cpp/.toString (cpp/.data items (cpp/.index items (cpp/int i) (cpp/int 0))))))
+          out)))))

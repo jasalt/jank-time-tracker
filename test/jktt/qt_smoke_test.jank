@@ -9,6 +9,7 @@
             [jktt.app :as app]
             [jktt.chrono :as chrono]
             [jktt.config :as config]
+            [jktt.completion :as completion]
             [jktt.fake-backend :as fake]
             [jktt.icons :as icons]
             [jktt.qt :as tracker]
@@ -181,7 +182,24 @@
 
         (fn [] (qt/later! (fn [] (throw (ex-info "a handler bug" {})))))
         (wait "a handler's error in the status line" (status-is "Error: a handler bug"))
-        (fn [] (check "and the window carries on" "Start" (a/text "start-stop")))]
+        (fn [] (check "and the window carries on" "Start" (a/text "start-stop")))
+
+        ;; Description completion from the snapshot: no requests while typing.
+        (fn [] (swap! state assoc :calls [])
+          (a/type! "description" "")
+          (a/keys! "description" "EAR"))
+        (fn [] (check "suggestions match case-insensitively" ["early — Website (Acme)"]
+                      (completion/popup-rows (:completion @tracker/current)))
+          (check "typing made no requests" [] (:calls @state))
+          (check "popup visible" true (a/popup-visible?))
+          (a/popup-screenshot! "target/screenshots/description-completion.png")
+          (a/complete! :down :return))
+        (wait "its task" (fn [] (= "Design" (a/text "task"))))
+        (fn [] (check "a suggestion fills description, project, task and billable"
+                      ["early" "Website (Acme)" "Design" false]
+                      [(a/text "description") (a/text "project") (a/text "task") (a/checked? "billable")])
+          (check "Return that picks a suggestion doesn't start a timer" [nil "Start"]
+                 [(running state) (a/text "start-stop")]))]
        0)))
   (let [{:keys [pass fail]} @results]
     (println "----")

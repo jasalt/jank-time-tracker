@@ -5,7 +5,10 @@
             [cljn-qt.core :as qt]
             [cljn-qt.native :as n]
             [cljn-qt.test :as t])
-  (:include "cljn_qt/typed.hpp" "QPixmap"))
+  (:include "cljn_qt/typed.hpp" "QPixmap" "QPainter" "QCompleter" "QAbstractItemView"))
+
+(n/defnative QCompleter)
+(n/defnative QAbstractItemView)
 
 (defn- widget [name] (t/find! (:owner @tracker/current) name))
 (defn exists? [name] (some? (qt/find (:owner @tracker/current) name)))
@@ -13,6 +16,29 @@
 (defn toggle! [name] (t/click! (widget name)))
 (defn checked? [name] (qt/get (widget name) :checked))
 (defn type! [name text] (t/type! (widget name) (str text)))
+(defn keys!
+  "Type into a line edit key by key, as a user does (completers react)."
+  [name text]
+  (t/keys! (widget name) (str text)))
+(defn popup-visible? []
+  (n/with [c QCompleter (:completer (:completion @tracker/current))] (cpp/.isVisible (cpp/.popup c))))
+(defn popup-screenshot!
+  "Save the window with the completer's popup drawn over it where it shows."
+  [path]
+  (let [popup (n/with [c QCompleter (:completer (:completion @tracker/current))] (cpp/.popup c))]
+    (n/with [w QWidget (:owner @tracker/current) p QWidget popup]
+      (let [img (cpp/.grab w)
+            painter (cpp/QPainter (cpp/& img))]
+        (cpp/.drawPixmap painter (cpp/.mapFromGlobal w (cpp/.mapToGlobal p (cpp/QPoint (cpp/int 0) (cpp/int 0))))
+                         (cpp/.grab p))
+        (cpp/.end painter)
+        (when-not (cpp/.save img (cpp/jqt.conv.to_qstring path))
+          (throw (ex-info "Could not save screenshot" {:path path})))))))
+(defn complete!
+  "Press keys in the description completer's popup, e.g. :down :return."
+  [& ks]
+  (let [popup (n/with [c QCompleter (:completer (:completion @tracker/current))] (cpp/.popup c))]
+    (doseq [k ks] (t/key! popup k))))
 (defn choose!
   "Pick `index` of a combo like the popup does. t/choose! only changes the
   current index; the tracker listens to `activated`, which Qt emits for user

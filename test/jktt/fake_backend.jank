@@ -1,7 +1,8 @@
 (ns jktt.fake-backend
   "An in-memory provider for tests. State is an atom of
   {:entries {id entry} :projects [...] :tasks {project-id [...]} :next-id n
-   :failures {operation message}}; an operation listed in :failures throws."
+   :failures {operation message} :calls [operation ...]}; an operation listed
+  in :failures throws. Every call appends its operation to :calls."
   (:require [jktt.domain :as d]))
 
 (def config {:provider "clockify" :api-key "secret-key" :user-id "u1"
@@ -29,7 +30,10 @@
 (defn backend
   "A backend over `state`, which every call reads and changes."
   [state]
-  (let [op (fn [operation f] (fn [& args] (check! state operation) (apply f args)))]
+  (let [op (fn [operation f] (fn [& args]
+                               (swap! state update :calls (fnil conj []) operation)
+                               (check! state operation)
+                               (apply f args)))]
     {:current-user (op :current-user (fn [] {:id "u1" :name "Ann" :email "ann@example.test"}))
      :workspaces (op :workspaces (fn [] [{:id "w1" :name "Fake"}]))
      :projects (op :projects (fn [_] (:projects @state)))

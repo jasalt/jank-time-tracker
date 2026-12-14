@@ -54,6 +54,33 @@
   (str (if (:start entry) (chrono/format-friendly zone (:start entry)) "")
        " · " (chrono/format-clock (d/elapsed entry now))))
 
+(defn description-suggestions
+  "Past descriptions to complete the description field with, newest first:
+  one per description and project, so a description used with several
+  projects (and so clients) is offered once for each. Each carries the
+  newest such entry's task and billable flag, to restore with it.
+  [{:description :project-id :task-id :billable :label}]."
+  [{:keys [history entries projects running]}]
+  (let [newest (sort-by #(or (:start %) 0) > (cond-> (vec (or history entries)) running (conj running)))]
+    (first (reduce (fn [[out seen] {:keys [description project-id] :as e}]
+                     (let [project-id (or project-id "")
+                           k [description project-id]]
+                       (if (or (str/blank? description) (seen k))
+                         [out seen]
+                         [(conj out {:description description :project-id project-id
+                                     :task-id (or (:task-id e) "") :billable (boolean (:billable e))
+                                     :label (str description " — " (entry-context projects e))})
+                          (conj seen k)])))
+                   [[] #{}]
+                   newest))))
+
+(defn matching-suggestions
+  "The suggestions whose description contains `text`, ignoring case: what
+  the description completer shows."
+  [suggestions text]
+  (let [q (str/lower-case (or text ""))]
+    (filterv #(str/includes? (str/lower-case (:description %)) q) suggestions)))
+
 (defn plot-y
   "Pixel row of `value` on an axis from 0 at `base` to `axis-max` at `base` -
   `height`. Floating point: milliseconds times pixels overflows jank's

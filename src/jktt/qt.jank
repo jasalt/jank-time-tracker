@@ -7,6 +7,7 @@
             [jktt.config :as config]
             [jktt.curl :as curl]
             [jktt.chrono :as chrono]
+            [jktt.completion :as completion]
             [jktt.domain :as d]
             [jktt.settings :as settings]
             [jktt.statistics :as statistics]
@@ -34,7 +35,8 @@
       [:QLabel {:text "What are you working on?"}]
       [:QLineEdit {:object-name "description" :text (or (:description form) "")
                    :enabled (:inputs-enabled c) :on {:text-edited #(t/describe! ctx %)
-                                                      :return-pressed #(t/toggle! ctx)}}]
+                                                      :return-pressed #(when-not (completion/popup-open? (qt/find (:owner ctx) "description"))
+                                                                         (t/toggle! ctx))}}]
       [:QWidget {:layout :hbox}
        [:QLabel {:text "Project"}]
        [:QComboBox {:object-name "project" :stretch 1 :enabled (:inputs-enabled c)
@@ -138,6 +140,23 @@
       (cpp/.addWidget stack preferences)
       nil)))
 
+(defn- watch-suggestions!
+  "Complete the description from past entries in the snapshot (no
+  requests); choosing one also sets its project, task and billable flag."
+  [{:keys [state mount] :as ctx}]
+  (let [suggestions (atom [])
+        c (completion/install! (qt/find (ui/root mount) "description") suggestions
+                               #(t/suggestion-chosen! ctx %))
+        refresh! (fn [snapshot]
+                   (reset! suggestions (vm/description-suggestions snapshot))
+                   ((:reset! c)))]
+    (refresh! (:snapshot @state))
+    (add-watch state ::suggestions
+               (fn [_ _ old new]
+                 (when-not (identical? (:snapshot old) (:snapshot new))
+                   (qt/later! #(refresh! (:snapshot @state))))))
+    (assoc c :suggestions suggestions)))
+
 (defn- setup! [svc {:keys [title on-ready]}]
   (let [win (qt/make :QWidget {:window-title (or title "Jank Time Tracker") :layout :vbox
                                :size {:width 850 :height 720}})
@@ -159,16 +178,17 @@
         (cpp/.setBold font (cpp/bool true))
         (cpp/.setFont elapsed font))
       nil)
-    (reset! current ctx)
-    (add-watch (:state ctx) ::render
-               (fn [_ _ old new]
-                 (when (and (not= old new) (compare-and-set! queued false true))
-                   (qt/later! #(do (reset! queued false) (render! ctx))))))
-    (render! ctx)
-    (qt/show! win)
-    (t/load! ctx)
-    (tick! ctx)
-    (when on-ready (on-ready))))
+    (let [ctx (assoc ctx :completion (watch-suggestions! ctx))]
+      (reset! current ctx)
+      (add-watch (:state ctx) ::render
+                 (fn [_ _ old new]
+                   (when (and (not= old new) (compare-and-set! queued false true))
+                     (qt/later! #(do (reset! queued false) (render! ctx))))))
+      (render! ctx)
+      (qt/show! win)
+      (t/load! ctx)
+      (tick! ctx)
+      (when on-ready (on-ready)))))
 
 (defn run-tracker [svc & {:as opts}]
   (let [previous @qt/on-error
@@ -187,6 +207,7 @@
            (when-let [ctx @current]
              (remove-watch (:state ctx) ::render)
              (remove-watch (:state ctx) ::log/status)
+             (remove-watch (:state ctx) ::suggestions)
              (qt/destroy! (:owner ctx)))
            (reset! current nil)
            (reset! qt/on-error previous)))))

@@ -124,6 +124,19 @@
 (defn describe! [{:keys [state]} text]
   (swap! state assoc-in [:form :description] text))
 
+(defn suggestion-chosen!
+  "Fill the form from a description suggestion (vm/description-suggestions):
+  its description, project, task and billable flag. The client follows the
+  project. Loads the project's tasks so the task box can show the task."
+  [{:keys [state] :as ctx} {:keys [description project-id task-id billable]}]
+  (if (seq project-id)
+    (do (swap! state update :form assoc :description description :project-id project-id
+               :task-id (or task-id "") :billable (boolean billable))
+        (load-tasks! ctx project-id))
+    (do (reset-tasks! ctx)
+        (swap! state update :form assoc :description description :project-id ""
+               :billable (boolean billable)))))
+
 (defn set-billable! [{:keys [state]} billable]
   (swap! state assoc-in [:form :billable] billable))
 
