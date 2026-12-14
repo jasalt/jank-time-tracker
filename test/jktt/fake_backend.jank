@@ -40,7 +40,7 @@
      :tasks (op :tasks (fn [_ project-id] (get-in @state [:tasks project-id] [])))
      :recent-entries (op :recent-entries (fn [_ _ limit] (vec (take limit (vals (:entries @state))))))
      :entry (op :entry (fn [_ id] (or (get-in @state [:entries id])
-                                       (throw (ex-info "Fake API returned status 404 Not Found" {})))))
+                                      (throw (ex-info "Fake API returned status 404 Not Found" {})))))
      :current-timer (op :current-timer (fn [_ _] (running state)))
      :start-timer (op :start-timer
                       (fn [ws input start]
@@ -61,6 +61,11 @@
                                         (select-keys input [:description :project-id :task-id :billable :tags])
                                         {:start start})
                                  (get-in @state [:entries id])))
+     :update-entry-times (op :update-entry-times
+                             (fn [_ entry start end]
+                               (let [updated (assoc entry :start start :end end)]
+                                 (swap! state assoc-in [:entries (:id entry)] updated)
+                                 updated)))
      :delete-entry (op :delete-entry (fn [_ id] (swap! state update :entries dissoc id) nil))}))
 
 (defn clock

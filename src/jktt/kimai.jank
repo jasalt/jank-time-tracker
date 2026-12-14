@@ -147,6 +147,13 @@
        (map-timesheet (request "PATCH" (http/url "" "/timesheets/{}" entry-id)
                                (timer-body zone input start))))
 
+     :update-entry-times
+     (fn [_workspace-id entry start end]
+       (numeric-id (:id entry) "invalid Kimai entry ID")
+       (map-timesheet (request "PATCH" (http/url "" "/timesheets/{}" (:id entry))
+                               (json/write-str {"begin" (chrono/format-offset zone start)
+                                                "end" (chrono/format-offset zone end)}))))
+
      :delete-entry
      (fn [_workspace-id entry-id]
        (numeric-id entry-id "invalid Kimai entry ID")

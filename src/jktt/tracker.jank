@@ -71,7 +71,8 @@
 (defn- mutate!
   "Run `operation` on a worker and then load a fresh snapshot, showing `status`
   meanwhile, unless a use case is under way."
-  [{:keys [svc state] :as ctx} status operation]
+  ([ctx status operation] (mutate! ctx status operation apply-snapshot!))
+  ([{:keys [svc state] :as ctx} status operation deliver!]
   (when-not (:busy @state)
     (set-busy! ctx status)
     (background! ctx (fn []
@@ -80,12 +81,12 @@
                          snapshot-error (failure (vreset! snapshot (app/desktop-snapshot svc)))]
                      {:op-error op-error :snapshot @snapshot :snapshot-error snapshot-error}))
                  (fn [{:keys [op-error snapshot snapshot-error]} error]
-                   (when snapshot (apply-snapshot! ctx snapshot))
+                   (when snapshot (deliver! ctx snapshot))
                    (cond
                      error (set-error! ctx error)
                      op-error (set-error! ctx op-error)
                      (nil? snapshot) (set-error! ctx snapshot-error)
-                     :else (swap! state assoc :status (vm/completed-status status)))))))
+                     :else (swap! state assoc :status (vm/completed-status status))))))))
 
 (defn stop!
   "Stop the running timer. With `choice` :save, first save the form to it;
@@ -159,6 +160,14 @@
 
 (defn continue-entry! [{:keys [svc] :as ctx} id]
   (mutate! ctx "Continuing entry…" #(app/continue-entry svc id)))
+
+(defn update-entry-times! [{:keys [svc] :as ctx} id start end]
+  (mutate! ctx "Saving entry…" #(app/update-entry-times svc id start end)
+           (fn [{:keys [state]} snapshot]
+             ;; Editing a previous entry must not discard a running timer's draft.
+             (if (= (:running snapshot) (get-in @state [:snapshot :running]))
+               (swap! state assoc :snapshot snapshot)
+               (apply-snapshot! ctx snapshot)))))
 
 (defn delete-entry! [{:keys [svc] :as ctx} id]
   (mutate! ctx "Deleting entry…" #(app/delete-entry svc id)))

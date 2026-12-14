@@ -192,6 +192,15 @@
                              (throw (ex-info (str "continue entry: " (ex-message e)) (or (ex-data e) {}))))))]
         (cond-> {:started started} stopped (assoc :stopped stopped))))))
 
+(defn update-entry-times [svc id start end]
+  (when (or (str/blank? id) (not (and start end (< start end))))
+    (fail! "A completed entry and a positive duration are required" :invalid-input))
+  (let [[b {:keys [workspace-id]}] (session svc)
+        entry (wrap "load entry" ((:entry b) workspace-id id))]
+    (when-not (:end entry)
+      (fail! "Cannot edit a running entry" :entry-is-running))
+    (wrap "update entry" ((:update-entry-times b) workspace-id entry start end))))
+
 (defn delete-entry [svc entry-id]
   (let [entry-id (str/trim (or entry-id ""))]
     (when (empty? entry-id) (fail! "entry ID is required" :invalid-input))

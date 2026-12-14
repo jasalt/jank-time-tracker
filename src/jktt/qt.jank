@@ -11,6 +11,7 @@
             [jktt.chrono :as chrono]
             [jktt.completion :as completion]
             [jktt.domain :as d]
+            [jktt.entry-editor :as editor]
             [jktt.settings :as settings]
             [jktt.statistics :as statistics]
             [jktt.icons :as icons]
@@ -86,6 +87,8 @@
             [:QLabel {:text (vm/entry-context projects e)}]
             [:QWidget {:layout :hbox}
              [:QLabel {:stretch 1 :text (vm/entry-metadata e (:end e) zone)}]
+             (button (str "edit-" id) "Edit" (and enabled (some? (:start e)))
+                     #(editor/open! (:owner ctx) zone e (fn [start end] (t/update-entry-times! ctx id start end))))
              (button (str "continue-" id) "Continue" enabled #(t/continue-entry! ctx id))
              (button (str "delete-" id) "Delete" enabled #(t/delete-entry! ctx id))]]))
        [:QLabel {:text (if (and busy (not loaded)) "Loading…" "No recent entries.")}])

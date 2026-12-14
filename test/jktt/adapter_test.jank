@@ -115,3 +115,20 @@
     (is (= "Kimai requires a numeric project ID: ID is required"
            (message #((:start-timer b) "default" {:task-id "5"} start))))
     (is (= "no Kimai timesheet is active" (message #((:stop-timer b) "default" "3" {} start))))))
+
+(deftest edit-completed-entry-times
+  (let [start (at "2026-01-02T03:04:05Z") end (+ start 3600000)
+        url (str api "/workspaces/w/time-entries/e")
+        fields {"description" "Work" "projectId" "p" "taskId" "t" "billable" true "tagIds" ["tag"] "type" "REGULAR"}
+        cf {"customFieldId" "c" "value" "text"}
+        [send! requests] (fake/transport {["GET" url] (assoc fields "id" "e" "customFieldValues" [cf])
+                                          ["PUT" url] {"id" "e"}
+                                          ["PATCH" (str kapi "/timesheets/12")] {"id" 12}})
+        c (clockify/backend {:api-key "k" :transport send!})
+        k (kimai/backend {:server-url kapi :token "k" :zone {:offset 7200} :transport send!})]
+    ((:update-entry-times c) "w" ((:entry c) "w" "e") start end)
+    (is (= (assoc fields "customFields" [cf] "start" "2026-01-02T03:04:05Z" "end" "2026-01-02T04:04:05Z")
+           (json/read-str (:body (last @requests)))))
+    ((:update-entry-times k) "default" {:id "12"} start end)
+    (is (= {"begin" "2026-01-02T05:04:05+02:00" "end" "2026-01-02T06:04:05+02:00"}
+           (json/read-str (:body (last @requests)))))))

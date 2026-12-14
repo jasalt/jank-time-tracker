@@ -86,7 +86,12 @@
 
      :entry
      (fn [workspace-id entry-id]
-       (map-entry (get* (http/url base-url "/workspaces/{}/time-entries/{}" workspace-id entry-id))))
+       (let [raw (get* (http/url base-url "/workspaces/{}/time-entries/{}" workspace-id entry-id))]
+         (assoc (map-entry raw) :clockify-fields
+                (cond-> (select-keys raw ["description" "projectId" "taskId" "tagIds" "billable" "type"])
+                  (seq (get raw "customFieldValues"))
+                  (assoc "customFields" (mapv #(select-keys % ["customFieldId" "sourceType" "value"])
+                                              (get raw "customFieldValues")))))))
 
      :current-timer
      (fn [workspace-id user-id]
@@ -110,6 +115,13 @@
      (fn [workspace-id entry-id start input]
        (map-entry (request c "PUT" (http/url base-url "/workspaces/{}/time-entries/{}" workspace-id entry-id)
                            (timer-body input start))))
+
+     :update-entry-times
+     (fn [workspace-id entry start end]
+       (map-entry (request c "PUT" (http/url base-url "/workspaces/{}/time-entries/{}" workspace-id (:id entry))
+                           (json/write-str (assoc (:clockify-fields entry)
+                                                  "start" (chrono/format-utc-seconds start)
+                                                  "end" (chrono/format-utc-seconds end))))))
 
      :delete-entry
      (fn [workspace-id entry-id]

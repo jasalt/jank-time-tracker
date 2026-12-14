@@ -138,6 +138,25 @@
                   (a/text "description")]))
         (fn [] (check "typing leaves the entry rows alone" (:renders @rows-before)
                       (:renders (ui/stats (tracker/part @tracker/current :rows)))))
+        (fn [] (a/click! "edit-a")
+          (check "edit completed entry" ["2026-01-02 08:00:00" "2026-01-02 09:00:00" "01:00:00"]
+                 (mapv a/text ["edit-start" "edit-end" "edit-duration"]))
+          (a/type! "edit-start" "2026-01-02 08:15:00")
+          (check "start changes duration" "00:45:00" (a/text "edit-duration"))
+          (a/type! "edit-end" "2026-01-02 08:45:00")
+          (check "end changes duration" "00:30:00" (a/text "edit-duration"))
+          (a/type! "edit-duration" "00:00:00")
+          (check "zero duration disables save" false (qt/get (qt/find (:owner @tracker/current) "edit-save") :enabled))
+          (a/click! "edit-cancel"))
+        (fn [] (check "cancel keeps entry" early (get-in @state [:entries "a"]))
+          (a/click! "edit-a")
+          (a/type! "edit-duration" "10:00:00")
+          (check "longer duration moves start across midnight" "2026-01-01 23:00:00" (a/text "edit-start"))
+          (a/click! "edit-save"))
+        (wait "saving entry times" (status-is "Saving entry complete."))
+        (fn [] (check "only start changed" (assoc early :start (at "2026-01-01T23:00:00Z"))
+                      (get-in @state [:entries "a"]))
+          (check "entry edit keeps draft" "GUI work" (a/text "description")))
         (fn [] (a/choose! "project" 1))
         (wait "the project's tasks" (fn [] (= "No task" (a/text "task"))))
         (fn [] (a/choose! "task" 2))
@@ -156,7 +175,7 @@
         (wait "the task lookup error" (status-is "Error: load tasks: unavailable"))
         (fn [] (check "selection survives lookup failure" "Task t2" (a/text "task")))
         (fn [] (swap! state update :failures dissoc :tasks)
-               (swap! state assoc-in [:tasks "p1"] [(first (get fake/tasks "p1"))]))
+          (swap! state assoc-in [:tasks "p1"] [(first (get fake/tasks "p1"))]))
         (fn [] (a/toggle! "billable"))
         (fn [] (check "billable unchecked in the form" [false false]
                       [(a/checked? "billable") (get-in @(:state @tracker/current) [:form :billable])]))
@@ -202,9 +221,9 @@
 
         ;; An unrelated handler error must not reopen the controls mid-mutation.
         (fn [] (a/click! "start-stop")
-               (@qt/on-error (ex-info "unrelated" {}) {:phase :handler})
-               (check "a handler error keeps the mutation exclusive" true
-                      (:busy @(:state @tracker/current))))
+          (@qt/on-error (ex-info "unrelated" {}) {:phase :handler})
+          (check "a handler error keeps the mutation exclusive" true
+                 (:busy @(:state @tracker/current))))
         (wait "the guarded start" (status-is "Starting timer complete."))
         (fn [] (a/click! "start-stop"))
         (wait "its stop" (status-is "Stopping timer complete."))
