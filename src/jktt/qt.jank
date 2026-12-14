@@ -7,6 +7,7 @@
             [jktt.config :as config]
             [jktt.confirm :as confirm]
             [jktt.curl :as curl]
+            [jktt.chart :as chart]
             [jktt.chrono :as chrono]
             [jktt.completion :as completion]
             [jktt.domain :as d]
@@ -213,6 +214,18 @@
     (qt/show! win)
     (t/load! ctx)
     (swap! parts assoc :clock (start-clock! ctx win))
+    ;; Compile the chart's drawing code off the GUI thread (only slow under
+    ;; the JIT), so the first Statistics click doesn't freeze the window.
+    ;; Start once the first snapshot is shown: the JIT compiles one thing at a
+    ;; time, so an earlier start makes the GUI wait for its own first render.
+    ;; The watch stays (a no-op once started): jank deadlocks if a watch
+    ;; removes itself, see docs/upstream-issues/2026-12-14-jank-remove-watch-in-watch/.
+    (let [started (atom false)]
+      (add-watch (:state ctx) ::warm-up
+                 (fn [_ _ _ new]
+                   (when (and (:loaded new) (compare-and-set! started false true))
+                     ;; Twice later: after the render job this same change queued.
+                     (qt/later! (fn [] (qt/later! #(swap! parts assoc :chart-warm-up (chart/warm-up!)))))))))
     (reset! setup-opts (dissoc opts :on-ready))
     (when on-ready (on-ready))))
 
@@ -223,6 +236,7 @@
     (remove-watch (:state ctx) ::render)
     (remove-watch (:state ctx) ::log/status)
     (remove-watch (:state ctx) ::suggestions)
+    (remove-watch (:state ctx) ::warm-up)
     (qt/destroy! (:owner ctx)))
   (reset! current nil))
 
