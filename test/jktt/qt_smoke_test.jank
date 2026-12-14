@@ -97,6 +97,9 @@
           (check "migration placeholder" ["Clockify → Kimai" false]
                  [(a/text "migration-title")
                   (qt/get (qt/find (:owner @tracker/current) "start-migration") :enabled)]))
+        (fn [] (check "switcher buttons share one size" 1
+                      (count (set (map (fn [id] (qt/get (qt/find (:owner @tracker/current) id) :size))
+                                       ["show-tracker" "show-statistics" "show-tools" "show-settings"])))))
         (fn [] (a/click! "show-tracker")
           (check "tracker retains draft" [true false 0 "GUI work"]
                  [(a/checked? "show-tracker") (a/checked? "show-statistics")

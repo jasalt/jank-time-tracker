@@ -106,16 +106,21 @@
 (defn- add-pages! [win tracker-root stats settings-root tools-root]
   (let [pages (qt/make :QStackedWidget {:object-name "pages"})
         tab (fn [id text index]
-              [:QPushButton {:object-name id :text text :auto-exclusive true
+              [:QPushButton {:id id :object-name (name id) :text text :auto-exclusive true
                              :checkable true :checked (zero? index)
                              :on {:clicked #(qt/set! pages :current-index index)}}])]
-    (ui/build [:QWidget {:layout [:hbox {:margins 0 :spacing 0}]}
-               [:QWidget {:stretch 1}]
-               (tab "show-tracker" "◷  Time Tracker" 0)
-               (tab "show-statistics" "▥  Statistics" 1)
-               (tab "show-tools" "⚒  Tools" 2)
-               (tab "show-settings" "⚙  Settings" 3)
-               [:QWidget {:stretch 1}]] win)
+    (let [{:keys [ids]} (ui/build [:QWidget {:layout [:hbox {:margins 0 :spacing 0}]}
+                                   [:QWidget {:stretch 1}]
+                                   (tab :show-tracker "◷  Time Tracker" 0)
+                                   (tab :show-statistics "▥  Statistics" 1)
+                                   (tab :show-tools "⚒  Tools" 2)
+                                   (tab :show-settings "⚙  Settings" 3)
+                                   [:QWidget {:stretch 1}]] win)]
+      ;; Equal segments: Qt pads short labels to an 80px minimum, so
+      ;; "Tools" and "Settings" otherwise look wider than their text.
+      (let [buttons (vals ids)
+            width (reduce max (map #(:width (qt/get % :size-hint)) buttons))]
+        (doseq [b buttons] (qt/set! b :minimum-width width))))
     (qt/add! win pages {:stretch 1})
     (qt/on! pages :current-changed (fn [index] (when (= index 1) ((:refresh! stats)))))
     (native/with [stack QStackedWidget pages tracker QWidget tracker-root
