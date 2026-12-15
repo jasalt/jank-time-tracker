@@ -187,12 +187,12 @@
         action-width 32]
     [:QWidget {:key row-id :layout [:hbox {:margins 6 :spacing 6}]
                :style-sheet (if child? "background-color: palette(alternate-base);" "background-color: palette(base);")}
-     (if children (group-button state e) [:QWidget {:minimum-width 32 :maximum-width 32}])
+     (if children (group-button state e) [:QWidget {:key :group-spacer :minimum-width 32 :maximum-width 32}])
      (inline-field ctx zone e enabled :description)
      [:QLabel {:object-name (str "context-" row-id) :text context :tool-tip context :text-format :plain-text
                :stretch 2 :minimum-width 60 :word-wrap true}]
      (when (:wide-rows? @state)
-       [:QWidget {:object-name (str "times-" row-id) :layout [:hbox {:margins 0 :spacing 1}]}
+       [:QWidget {:key :times :object-name (str "times-" row-id) :layout [:hbox {:margins 0 :spacing 1}]}
         (for [field [:start :separator :end]]
           (cond
             (= field :separator) [:QLabel {:text (if (and start end) "–" "") :minimum-width 10 :maximum-width 10

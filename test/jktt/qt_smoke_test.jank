@@ -556,6 +556,17 @@
                    1 (count (set positions)))
             (check "duration-to-Continue gap" 6 (apply - (reverse (first positions)))))
           (a/screenshot! "target/screenshots/entry-group.png")
+          (reset! rows-before (ui/root (tracker/part @tracker/current :rows)))
+          (qt/set! (:owner @tracker/current) :size {:width 660 :height 720}))
+        (wait "all row types hide times on narrowing"
+              (fn [] (and (a/exists? "title-a") (not-any? times-visible? ["group-b" "a" "b" "solo"]))))
+        (fn [] (qt/set! (:owner @tracker/current) :size {:width 1000 :height 720}))
+        (wait "all row types show times on widening"
+              (fn [] (every? times-visible? ["group-b" "a" "b" "solo"])))
+        (fn [] (let [ctx @tracker/current root (ui/root (tracker/part ctx :rows))]
+                 (check "resizing preserves the mounted tracker list" @rows-before root)
+                 (check "tracker list stays inside the window" true
+                        (some? (qt/find (:owner ctx) "context-solo"))))
           (inline! "title-group-b" "Grouped work"))
         (wait "group title delivered" (fn [] (= "Grouped work" (a/text "title-a"))))
         (fn [] (check "parent rename updates all children and preserves draft" ["Grouped work" "Grouped work" "Project creation draft"]
