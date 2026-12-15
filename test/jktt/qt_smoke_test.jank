@@ -101,6 +101,8 @@
   (reset! now (at "2026-01-02T10:00:00Z"))
   (let [state (fake/state [early late])
         list-sizes (atom [])
+        rebuild-size (atom nil)
+        shell (atom nil)
         svc (app/service (fn [_] (fake/backend state)) (config/memory-store fake/config)
                          :clock (fake/clock #(deref now)))]
     (println "tracker")
@@ -109,6 +111,10 @@
      :on-ready
      #(run-steps!
        [(wait "the first snapshot" (fn [] (a/exists? "continue-a")))
+        (fn [] (let [win (:window @tracker/current)]
+                 (reset! shell win)
+                 (check "fresh window opens at 450 × 720" {:width 450 :height 720} (qt/get win :size))
+                 (qt/set! win :size {:width 850 :height 720})))
         (fn [] (check "day header" ["Fri Jan 02" "Total   01:30:00"]
                       [(a/text "day-2026-01-02") (a/text "total-2026-01-02")]))
         (fn [] (check "entries shown" ["late" "early"] [(a/text "title-b") (a/text "title-a")]))
@@ -133,7 +139,7 @@
             (check "description, project and task labels have icons" [true true true]
                    (mapv (fn [id] (icons/icon? (qt/find win id)))
                          ["tracker-description-icon" "tracker-project-icon" "tracker-task-icon"]))
-            (qt/set! win :size {:width 660 :height 720})))
+            (qt/set! @shell :size {:width 660 :height 720})))
         (wait "timer stack sits beside controls with project info, before entry times appear"
               (fn [] (let [win (:owner @tracker/current)
                            selectors (qt/get (qt/find win "tracker-selectors") :geometry)
@@ -146,7 +152,7 @@
                  (qt/on-event! (ui/root (tracker/part ctx :rows)) :resize
                                (fn [{:keys [width]}]
                                  (swap! list-sizes conj [width (:height (qt/get scroll :size))]) nil))
-                 (qt/set! (:owner ctx) :size {:width 300 :height 720})))
+                 (qt/set! (:window ctx) :size {:width 300 :height 720})))
         (wait "project and client info hides while ticker stays beside controls"
               (fn [] (let [win (:owner @tracker/current)
                            selectors (qt/get (qt/find win "tracker-selectors") :geometry)
@@ -155,7 +161,7 @@
                             (>= (:x ticker) (+ (:x selectors) (:width selectors)))
                             (< (:y ticker) (+ (:y selectors) (:height selectors)))))))
         (fn [] (let [win (:owner @tracker/current)]
-                 (check "window narrows below 500px" true (< (:width (qt/get win :size)) 500))
+                 (check "window narrows below 500px" true (< (:width (qt/get @shell :size)) 500))
                  (let [project (qt/get (qt/find win "tracker-project-group") :geometry)
                        task (qt/get (qt/find win "tracker-task-group") :geometry)
                        width (:width (qt/get (qt/find win "tracker-selectors") :size))]
@@ -196,7 +202,7 @@
                         (and (boolean (seq @list-sizes)) (apply >= (map first @list-sizes))))
                  (reset! list-sizes [(last @list-sizes)])
                  (a/screenshot! "target/screenshots/narrow.png")
-                 (qt/set! win :size {:width 460 :height 720})))
+                 (qt/set! @shell :size {:width 460 :height 720})))
         (wait "stacked selectors fill the description width even above 220 px"
               (fn [] (let [win (:owner @tracker/current)
                            g (fn [id] (qt/get (qt/find win id) :geometry))
@@ -206,7 +212,7 @@
                        (and (> (:width description) 220)
                             (= (:width description) (:width project) (:width task))
                             (> (:y task) (:y project))))))
-        (fn [] (qt/set! (:owner @tracker/current) :size {:width 850 :height 720}))
+        (fn [] (qt/set! @shell :size {:width 850 :height 720}))
         (wait "project and client info returns" (fn [] (a/exists? "context-a")))
         (fn [] (let [win (:owner @tracker/current)
                      project (qt/get (qt/find win "tracker-project-group") :geometry)
@@ -312,7 +318,7 @@
                 view (qt/find win "view-options")]
             (check "statistics under view options" ["View options" "Statistics"]
                    [(qt/get view :title) (qt/get (qt/find view "statistics-options") :title)])
-            (let [{:keys [width height]} (qt/get win :size)]
+            (let [{:keys [width height]} (qt/get @shell :size)]
               (check "settings show current window viewport dimensions"
                      (str "Window viewport: " width " × " height " px") (a/text "debug-viewport")))
             (check "tools moved into settings" [false true]
@@ -333,7 +339,7 @@
                       (count (set (map (fn [id] (qt/get (qt/find (:owner @tracker/current) id) :size))
                                        ["show-tracker" "show-reports" "show-projects" "show-settings"])))))
         (fn [] (a/click! "show-reports")
-          (qt/set! (:owner @tracker/current) :size {:width 1200 :height 720}))
+          (qt/set! @shell :size {:width 1200 :height 720}))
         (wait "report grouping and filters share one centered row when wide" (fn [] (= :single (report-layout))))
         (fn [] (let [win (:owner @tracker/current)
                      geometry (fn [id] (qt/get (qt/find win id) :geometry))
@@ -345,12 +351,12 @@
                              (< (:y copy) (+ (:y picker) (:height picker)))
                              (<= 0 (- (:x copy) (+ (:x picker) (:width picker))) 10)
                              (<= (abs (- (:x picker) (- (:width row) (+ (:x copy) (:width copy))))) 1)))))
-        (fn [] (qt/set! (:owner @tracker/current) :size {:width 550 :height 720}))
+        (fn [] (qt/set! @shell :size {:width 550 :height 720}))
         (fn [] (check "report controls centered at 550 px regardless of font size" false
                       (= :misaligned (report-layout))))
-        (fn [] (qt/set! (:owner @tracker/current) :size {:width 300 :height 720}))
+        (fn [] (qt/set! @shell :size {:width 300 :height 720}))
         (wait "wrapped report groups are individually centered" (fn [] (= :wrapped (report-layout))))
-        (fn [] (qt/set! (:owner @tracker/current) :size {:width 850 :height 720}))
+        (fn [] (qt/set! @shell :size {:width 850 :height 720}))
         (fn [] (let [win (:owner @tracker/current)
                      heading (qt/get (qt/find win "report-histogram-title") :geometry)
                      total (qt/get (qt/find win "reports-total") :geometry)]
@@ -609,12 +615,12 @@
         (wait "save hidden after reverting edits"
               (fn [] (not (qt/get (qt/find (:owner @tracker/current) "save") :visible))))
         (fn [] (reset! stopped-id (:id (running state)))
-          (qt/set! (:owner @tracker/current) :size {:width 660 :height 720}))
+          (qt/set! @shell :size {:width 660 :height 720}))
         (fn [] (a/click! "start-stop"))
         (wait "the stop" (status-is "Stopping timer complete."))
         (wait "new narrow row" (fn [] (a/exists? (str "duration-" @stopped-id))))
         (fn [] (check "old and new rows both omit times" [false false] (mapv times-visible? ["a" @stopped-id]))
-          (qt/set! (:owner @tracker/current) :size {:width 850 :height 720}))
+          (qt/set! @shell :size {:width 850 :height 720}))
         (wait "both rows show times after widening" (fn [] (every? times-visible? ["a" @stopped-id])))
         (fn [] (check "stopped, form cleared" ["Start" "" nil] [(a/accessible-name "start-stop") (a/text "description") (running state)]))
 
@@ -725,14 +731,24 @@
                        (get-in @state [:entries @stopped-id :billable])
                        (some? (get-in @state [:entries @stopped-id :end])) (running state)]))
 
-        ;; rebuild! swaps in a new window wired to the same service.
+        ;; A view refresh keeps the controls. A rebuild replaces only the contents.
         (fn [] (a/type! "description" "early") (a/click! "start-stop"))
         (wait "a timer before the rebuild" (status-is "Starting timer complete."))
-        (fn [] (reset! stopped-id (:owner @tracker/current)) (tracker/rebuild!))
-        (wait "the new window" (fn [] (and (some? @tracker/current)
+        (fn [] (let [win (:owner @tracker/current)]
+                 (tracker/refresh-view!)
+                 (check "refresh preserves the content root" win (:owner @tracker/current))
+                 (qt/set! @shell :size {:width 870 :height 680})
+                 (reset! rebuild-size (qt/get @shell :size))
+                 (reset! stopped-id win))
+          (tracker/rebuild!))
+        (wait "the new content root" (fn [] (and (some? @tracker/current)
                                            (not= @stopped-id (:owner @tracker/current))
                                            (= "Stop" (a/accessible-name "start-stop")))))
-        (fn [] (check "the old window is gone" false (qt/alive? @stopped-id))
+        (fn [] (check "the old content root is gone" false (qt/alive? @stopped-id))
+          (check "rebuild preserves the visible native window" [@shell true]
+                 [(:window @tracker/current) (qt/get @shell :visible)])
+          (check "the rebuilt window keeps its width and height" @rebuild-size
+                 (qt/get (:window @tracker/current) :size))
           (swap! now + 7000))
         (wait "the new window's ticker" (fn [] (= "00:00:07" (a/text "elapsed-time"))))
         (fn [] (a/type! "description" "edited after rebuild") (a/click! "start-stop"))
@@ -771,10 +787,10 @@
             (check "duration-to-Continue gap" 6 (apply - (reverse (first positions)))))
           (a/screenshot! "target/screenshots/entry-group.png")
           (reset! rows-before (ui/root (tracker/part @tracker/current :rows)))
-          (qt/set! (:owner @tracker/current) :size {:width 660 :height 720}))
+          (qt/set! @shell :size {:width 660 :height 720}))
         (wait "all row types hide times on narrowing"
               (fn [] (and (a/exists? "title-a") (not-any? times-visible? ["group-b" "a" "b" "solo"]))))
-        (fn [] (qt/set! (:owner @tracker/current) :size {:width 1000 :height 720}))
+        (fn [] (qt/set! @shell :size {:width 1000 :height 720}))
         (wait "all row types show times on widening"
               (fn [] (every? times-visible? ["group-b" "a" "b" "solo"])))
         (fn [] (let [ctx @tracker/current root (ui/root (tracker/part ctx :rows))]

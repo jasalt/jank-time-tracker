@@ -87,10 +87,12 @@ From this directory, `brepl -e '(keys (:entries @jktt.gui-dev/state))'`
 inspects the fixture over localhost nREPL (`.nrepl-port`). To restore the sample
 data, run `brepl -e '(jktt.gui-dev/reset-fixtures!)'` and click **Refresh**.
 To edit the layout live, redefine `jktt.qt/tracker-view` or `jktt.qt/recent-view`, then run
-`(cljn-qt.core/gui #(jktt.qt/render! @jktt.qt/current))`. For controller behavior,
+`(jktt.qt/refresh-view!)` to update the existing controls. For controller behavior,
 redefine the action in `src/jktt/tracker.jank`. After changing `setup!`, the ctx or
 what handlers are given, run `brepl -e "(require 'jktt.qt :reload) (jktt.qt/rebuild!)"`:
-it replaces the window and keeps the fixture data. Don't `reset!` `jktt.qt/current`;
+it replaces the contents, keeping the native window and fixture data but not unsaved edits.
+Use `(jktt.qt/rebuild! :new-window)` only to recreate the native window itself.
+Don't `reset!` `jktt.qt/current`;
 put new widgets in the ctx's `:parts` atom instead
 (see `docs/adr/2026-12-14-one-ctx-per-window.md`). Refresh reloads provider data, not code.
 Handler errors appear in the status line and `@jktt.gui-dev/last-error`.

@@ -27,7 +27,7 @@
   (:include "cstdlib" "cljn_qt/typed.hpp" "QFont"))
 
 (defonce ^{:doc "The open tracker's ctx, for the REPL and tests. Never
-  replaced while its window lives: ctx is created once and widgets created
+  replaced while its content root lives: ctx is created once and widgets created
   later live in its :parts atom, so every handler sees the same ctx."}
   current (atom nil))
 
@@ -359,9 +359,18 @@
         (reset! rows-shown input))))
   (clock! ctx))
 
+(defn refresh-view!
+  "Re-render the tracker and recent rows in place after reloading view code."
+  []
+  (qt/gui
+   (fn []
+     (when-let [ctx @current]
+       (reset! (part ctx :rows-shown) nil)
+       (render! ctx)))))
+
 (defn- start-clock!
-  "Update the ticker every second from a timer the window owns: it stops
-  when the window goes, and nothing else can stop it. The timeout calls the
+  "Update the ticker from a timer owned by the replaceable content root.
+  The timeout calls the
   clock! var, so a reloaded clock! takes effect on the next tick."
   [ctx win]
   (let [timer (qt/make :QTimer {:interval 1000} win)]
@@ -445,13 +454,15 @@
 
 (defonce ^:private setup-opts (atom {}))
 
-(defn- setup! [svc {:keys [title on-ready] :as opts}]
+(defn- setup! [svc {:keys [title on-ready size window] :as opts}]
   ;; ctx is complete before any view or handler captures it; what's created
   ;; afterwards goes in its :parts atom. See
   ;; docs/adr/2026-12-14-one-ctx-per-window.md.
-  (let [win (qt/make :QWidget {:window-title (or title "Jank Time Tracker") :layout :vbox
-                               :size {:width 850 :height 720}})
+  (let [shell (or window (qt/make :QWidget {:window-title (or title "Jank Time Tracker")
+                                           :layout :vbox :size (or size {:width 450 :height 720})}))
+        win (:root (ui/build [:QWidget {:layout [:vbox {:margins 0}]}] shell))
         ctx (assoc (t/tracker svc win)
+                   :window shell
                    :confirm-stop! #(confirm/stop-edited! win %)
                    :parts (atom {}))
         parts (:parts ctx)
@@ -496,7 +507,10 @@
                         (swap! (:state ctx) assoc :compact-selectors? compact?)))
                     nil))
     (qt/on-event! win :resize
-                  (fn [{:keys [width height]}] ((:viewport! prefs) width height) nil))
+                  (fn [_]
+                    (let [{:keys [width height]} (qt/get shell :size)]
+                      ((:viewport! prefs) width height))
+                    nil))
     (qt/on-event! (:scroll (ui/ids m)) :resize
                   (fn [{:keys [width]}]
                     ;; Optional columns appear as the list gets room for them.
@@ -511,9 +525,11 @@
     (add-watch (:state ctx) ::render
                (fn [_ _ old new]
                  (when (and (not= old new) (compare-and-set! queued false true))
-                   (qt/later! #(do (reset! queued false) (render! ctx))))))
+                   (qt/later! #(when (identical? ctx @current)
+                                 (reset! queued false)
+                                 (render! ctx))))))
     (render! ctx)
-    (qt/show! win)
+    (qt/show! (if window win shell))
     (t/load! ctx)
     (swap! parts assoc :clock (start-clock! ctx win))
     ;; Compile the chart's drawing code off the GUI thread (only slow under
@@ -528,29 +544,39 @@
                    (when (and (:loaded new) (compare-and-set! started false true))
                      ;; Twice later: after the render job this same change queued.
                      (qt/later! (fn [] (qt/later! #(swap! parts assoc :chart-warm-up (chart/warm-up!)))))))))
-    (reset! setup-opts (dissoc opts :on-ready))
+    (reset! setup-opts (dissoc opts :on-ready :size :window))
     (when on-ready (on-ready))))
 
+(defn- drop-content! [{:keys [state owner]}]
+  (doseq [key [::render ::log/status ::suggestions ::warm-up]]
+    (remove-watch state key))
+  (reset! current nil)
+  ;; Qt defers deletion. Remove the old root from layout immediately.
+  (qt/set! owner :visible false)
+  (qt/destroy! owner))
+
 (defn close!
-  "Destroy the open tracker window and drop its watches."
+  "Destroy the open tracker and its native window."
   []
-  (when-let [ctx @current]
-    (remove-watch (:state ctx) ::render)
-    (remove-watch (:state ctx) ::log/status)
-    (remove-watch (:state ctx) ::suggestions)
-    (remove-watch (:state ctx) ::warm-up)
-    (qt/destroy! (:owner ctx)))
-  (reset! current nil))
+  (when-let [{:keys [window] :as ctx} @current]
+    (drop-content! ctx)
+    (when window (qt/destroy! window))))
 
 (defn rebuild!
-  "Replace the open window with a new one for the same service: after code
-  changes to views, handlers or setup, which closures built earlier don't
-  see. The service keeps its state (e.g. gui-dev's fixtures); the form
-  reloads from it. Call it from any thread."
-  []
-  (when-let [svc (:svc @current)]
-    (qt/gui #(do (close!) (setup! svc @setup-opts)))
-    nil))
+  "Recreate the controls and reload from the same service without moving the
+  window. Use :new-window only for changes to the native window itself."
+  ([] (rebuild! :content))
+  ([mode]
+   (qt/gui
+    (fn []
+      (when-let [{:keys [svc owner window] :as ctx} @current]
+        (if (and window (= mode :content))
+          (do (drop-content! ctx)
+              (setup! svc (assoc @setup-opts :window window)))
+          (let [size (qt/get (or window owner) :size)]
+            (close!)
+            (setup! svc (assoc @setup-opts :size size)))))))
+   nil))
 
 (defn run-tracker [svc & {:as opts}]
   (let [previous @qt/on-error

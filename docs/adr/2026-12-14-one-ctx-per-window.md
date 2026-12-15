@@ -4,6 +4,14 @@
 - Date: 2026-12-14
 - Code: `src/jktt/qt.jank` (`setup!`, `part`, `start-clock!`, `close!`, `rebuild!`)
 
+## Update 2026-12-15: one ctx per content root
+
+The ownership boundary is now the replaceable `:owner` widget inside a persistent
+`:window`. Each content root still has one ctx, including its own timer, handlers
+and tasks. `refresh-view!` renders in place. `rebuild!` replaces the root and ctx
+without closing the native window, so the compositor doesn't place it again.
+Only `(rebuild! :new-window)` replaces the native window as described below.
+
 ## Context
 
 The Qt tracker keeps everything a window needs in a map, the *ctx*:

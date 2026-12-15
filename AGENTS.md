@@ -12,6 +12,8 @@ Refer general ClojureNative (a.k.a Jank) development context at [../AGENTS.md](.
 
 ## Applying changes to the running app (default workflow)
 
+Prefer `clojure_eval` tool when available, fallback to `brepl`.
+
 The user runs the fixture app with `devenv shell -- gui-dev`. Its nREPL port is in
 `.nrepl-port`, so use `brepl -e '…'` from this directory. Apply changes to the
 running app instead of asking for a restart:
@@ -21,13 +23,16 @@ running app instead of asking for a restart:
    functions through vars, so the change applies at once:
    `brepl -e "(require 'jktt.tracker :reload)"`.
    To show a view change, re-render:
-   `brepl -e "(cljn-qt.core/gui #(jktt.qt/render! @jktt.qt/current))"`.
-2. **Anything captured when the window was built** (`setup!`, the ctx, which
+   `brepl -e "(jktt.qt/refresh-view!)"`. Prefer this: it preserves the draft and controls.
+2. **Anything captured when the contents were built** (`setup!`, the ctx, which
    functions handlers are given, new widgets or watches): reload, then replace the
-   window. The fixture data survives:
+   contents. The native window and fixture data survive, but local edits do not:
    `brepl -e "(require 'jktt.qt :reload) (jktt.qt/rebuild!)"`.
    Reload any changed dependencies too (e.g. `'jktt.confirm`), before `jktt.qt`.
-3. **Ask the user to restart** only if nREPL no longer answers or the window is
+3. **Only for native window changes**, use `(jktt.qt/rebuild! :new-window)`.
+   This can move the window. `:window` is the persistent shell; `:owner` is the
+   replaceable root that owns the controls and tasks.
+4. **Ask the user to restart** only if nREPL no longer answers or the window is
    broken. Say why.
 
 Don'ts:
