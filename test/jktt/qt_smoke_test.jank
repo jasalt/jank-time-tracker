@@ -28,14 +28,13 @@
     (do (swap! results update :fail inc)
         (println "  FAIL" label "\n       expected:" (pr-str expected) "\n         actual:" (pr-str actual)))))
 
-;; A step is a fn run once, or [:wait label pred]: pred is polled every 20 ms
-;; until true, failing after 5 s. Use cases run on a worker thread, so a
-;; mutation's effect arrives some loop iterations after its click.
+;; Queue each new step without a fixed pause so Qt can process pending events.
+;; If a wait predicate is not ready, retry every 20 ms for up to about 5 s.
 (defn- wait [label pred] [:wait label pred])
 
 (defn- run-steps! [steps attempt]
   (if-let [[step & more] (seq steps)]
-    (qt/later! 20 (fn []
+    (qt/later! (if (pos? attempt) 20 0) (fn []
                     (if (vector? step)
                       (let [[_ label pred] step]
                         (cond (pred) (do (check (str "waited for " label) true true) (run-steps! more 0))
