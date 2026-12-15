@@ -1,0 +1,20 @@
+(ns jktt.smoke-dev
+  "Keep Qt on the main thread and reuse the JIT between headless scenarios."
+  (:require [jktt.qt-smoke-test :as smoke])
+  (:include "cstdio" "cstdlib"))
+
+(defn -main [& _]
+  ;; The first run JIT-compiles each handler as it is exercised.
+  (loop [command \newline passed? false]
+    (let [passed? (case command
+                    \newline (time (smoke/run-suite! 180000))
+                    \v (do (require 'jktt.qt :reload) passed?)
+                    \t (do (require 'jktt.gui-checks :reload) (require 'jktt.qt-smoke-test :reload) passed?)
+                    passed?)]
+      (when (= command \newline)
+        (println "Enter: repeat | v: reload view | t: reload tests | q: quit")
+        (cpp/fflush cpp/stdout))
+      (let [input (long (cpp/getchar))]
+        (if (or (neg? input) (= (char input) \q))
+          (cpp/_exit (if passed? 0 1))
+          (recur (char input) passed?))))))

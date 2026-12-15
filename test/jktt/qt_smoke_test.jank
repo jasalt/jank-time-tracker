@@ -98,7 +98,10 @@
       (and (>= ft gb) (centered? gl gr) (centered? fl fr)) :wrapped
       :else :misaligned)))
 
-(defn -main [& _]
+(defn run-suite! [timeout-ms]
+  (reset! results {:pass 0 :fail 0})
+  (reset! stopped-id nil)
+  (reset! rows-before nil)
   (reset! now (at "2026-01-02T10:00:00Z"))
   (let [state (fake/state [early late])
         list-sizes (atom [])
@@ -108,7 +111,7 @@
                          :clock (fake/clock #(deref now)))]
     (println "tracker")
     (tracker/run-tracker
-     svc :auto-quit-ms 60000
+     svc :auto-quit-ms timeout-ms
      :on-ready
      #(run-steps!
        [(wait "the first snapshot" (fn [] (a/exists? "continue-a")))
@@ -869,4 +872,7 @@
   (let [{:keys [pass fail]} @results]
     (println "----")
     (println "assertions:" pass "passed /" fail "failed")
-    (cpp/exit (if (pos? fail) 1 0))))
+    (and (pos? pass) (zero? fail))))
+
+(defn -main [& _]
+  (cpp/exit (if (run-suite! 60000) 0 1)))

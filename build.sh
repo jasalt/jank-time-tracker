@@ -36,6 +36,13 @@ qt_build() { # qt_build NAMESPACE NAME MODULE-PATH
   echo "built target/$2"
 }
 
+if [[ $what == smoke-dev ]]; then
+  mkdir -p target/screenshots
+  export QT_QPA_PLATFORM=offscreen
+  exec "$JANK" "${qt_flags[@]}" "${curl_flags[@]}" -I src -I "$CLJN_QT/src" \
+    --module-path "$CLJN_QT/src:src:test" run-main jktt.smoke-dev
+fi
+
 if [[ $what == gui-dev ]]; then
   case ${QT_QPA_PLATFORM:-auto} in
     auto|wayland*)
