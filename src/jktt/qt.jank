@@ -98,10 +98,14 @@
     [:QWidget {:layout [:vbox {:spacing 0 :margins 0}]}
      [:QGroupBox {:layout :vbox}
       [:QLabel {:text "What are you working on?"}]
-      [:QLineEdit {:object-name "description" :text (or (:description form) "")
+      [:QWidget {:layout [:hbox {:spacing 0 :margins 0}]}
+       [:QLineEdit {:object-name "description" :stretch 1 :text (or (:description form) "")
                    :enabled (:inputs-enabled c) :on {:text-edited #(t/describe! ctx %)
                                                       :return-pressed #(when-not (completion/popup-open? (qt/find (:owner ctx) "description"))
                                                                          (t/toggle! ctx))}}]
+       [:QPushButton {:object-name "start-stop" :text (if running "Stop" "Start")
+                     :enabled (:primary-enabled c) :minimum-width 80 :maximum-width 80
+                     :on {:clicked #(t/toggle! ctx)}}]]
       [:QWidget {:layout :hbox}
        [:QLabel {:text "Project"}]
        [:QComboBox {:object-name "project" :stretch 1 :enabled (:inputs-enabled c)
@@ -128,7 +132,6 @@
       [:QWidget {:layout :hbox}
        [:QPushButton {:id :elapsed :object-name "elapsed" :flat true :enabled (and running (not busy))
                       :accessible-name "Edit timer start time" :tool-tip "Edit start time"}]
-       (button "start-stop" (if running "Stop" "Start") (:primary-enabled c) #(t/toggle! ctx))
        (button "save" "Save changes" (:save-enabled c) #(t/save! ctx))]]
      [:QWidget {:layout :hbox} [:QLabel {:text "Recent entries" :stretch 1}]
       [:QLabel {:id :today :object-name "today"}]
