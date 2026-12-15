@@ -6,17 +6,51 @@
             [jktt.chrono :as chrono]
             [jktt.config :as config]
             [jktt.fake-backend :as fake]
-            [jktt.qt :as qt])
+            [jktt.qt :as qt]
+            [jktt.view-model :as vm])
   (:include "cstdio" "unistd.h"))
 
 (defn- seed []
-  (let [now (chrono/now-ms)]
-    (fake/state [{:id "design" :description "Review checkout mockups" :project-id "p1" :task-id "t1"
-                  :billable true :tags ["review"] :start (- now 7200000) :end (- now 4500000)}
-                 {:id "planning" :description "Plan the next sprint" :project-id "p2"
-                  :billable false :start (- now 3600000) :end (- now 1800000)}
-                 {:id "build" :description "Implement checkout screen" :project-id "p1" :task-id "t2"
-                  :billable true :start (- now 900000)}])))
+  (let [now (chrono/now-ms)
+        zone :local
+        today (chrono/local-date zone now)
+        [last-week] (vm/preset-dates :last-week today)
+        [last-month] (vm/preset-dates :last-month today)
+        ;; Keep the recent groups on one local day, even just after midnight.
+        midnight (chrono/date-start zone today)
+        recent (if (< (- now midnight) (* 225 60000))
+                 (+ (chrono/date-start zone (chrono/date+ today -1)) (* 18 3600000))
+                 (min now (+ midnight (* 18 3600000))))
+        entry (fn [id description project task anchor from to]
+                (cond-> {:id id :description description :project-id project :task-id task
+                         :billable (= project "p1") :start (+ anchor (* from 60000))}
+                  to (assoc :end (+ anchor (* to 60000)))))
+        design (fn [id anchor from to]
+                 (assoc (entry id "Review checkout mockups" "p1" "t1" anchor from to) :tags ["review"]))
+        planning (fn [id anchor from to]
+                   (entry id "Plan the next sprint" "p2" nil anchor from to))
+        morning (fn [day] (+ (chrono/date-start zone day) (* 9 3600000)))
+        week-mon (morning last-week)
+        week-thu (morning (chrono/date+ last-week 3))
+        month-early (morning (chrono/date+ last-month 4))
+        month-late (morning (chrono/date+ last-month 18))]
+    (fake/state [(design "design-1" recent -225 -200)
+                 (design "design-2" recent -180 -140)
+                 (design "design" recent -120 -75)
+                 (planning "planning-1" recent -70 -55)
+                 (planning "planning" recent -50 -35)
+                 (entry "notes" "Write release notes" nil nil recent -32 -20)
+                 (entry "build" "Implement checkout screen" "p1" "t2" now -15 nil)
+                 (design "week-design-1" week-mon 0 45)
+                 (design "week-design-2" week-mon 60 90)
+                 (planning "week-planning" week-mon 105 145)
+                 (entry "week-build" "Implement checkout screen" "p1" "t2" week-thu 0 125)
+                 (entry "week-notes" "Write release notes" nil nil week-thu 150 175)
+                 (entry "month-build" "Prototype checkout flow" "p1" "t2" month-early 0 115)
+                 (planning "month-planning" month-early 130 175)
+                 (design "month-design-1" month-late 0 60)
+                 (design "month-design-2" month-late 85 120)
+                 (entry "month-notes" "Summarize customer feedback" nil nil month-late 135 175)])))
 
 (defonce state (seed))
 

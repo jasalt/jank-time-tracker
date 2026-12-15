@@ -79,8 +79,9 @@ plus the current timer.
 
 Run `devenv shell -- gui-dev` (or `./build.sh gui-dev` in a manual setup) from
 a graphical terminal. The fixture window uses the in-memory test provider, not saved
-credentials or live services. It starts with two completed entries and a running
-timer. Start, stop, save, continue and delete only change this process's data.
+credentials or live services. It starts with a running timer, repeated sessions
+that form expandable groups, and time in **Last week** and **Last month** for
+Reports. Start, stop, save, continue and delete only change this process's data.
 
 From this directory, `brepl -e '(keys (:entries @jktt.gui-dev/state))'`
 inspects the fixture over localhost nREPL (`.nrepl-port`). To restore the sample
