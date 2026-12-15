@@ -136,7 +136,12 @@
                    :enabled (:inputs-enabled c) :on {"clicked(bool)" #(t/set-billable! ctx %)}}]
       [:QWidget {:layout :hbox}
        [:QPushButton {:id :elapsed :object-name "elapsed" :flat true :enabled (and running (not busy))
-                      :accessible-name "Edit timer start time" :tool-tip "Edit start time"}]
+                      :minimum-height (if running 54 40)
+                      :layout [:vbox {:spacing 0 :margins [8 2 8 2]}]
+                      :accessible-name "Edit timer start time" :tool-tip "Edit start time"}
+        [:QLabel {:id :elapsed-time :object-name "elapsed-time" :alignment #{:align-center}}]
+        [:QLabel {:id :tracking-since :object-name "tracking-since" :alignment #{:align-center}
+                  :style-sheet "font-size: 11px;"}]]
        (button "save" "Save changes" (:save-enabled c) #(t/save! ctx))]]
      [:QWidget {:layout :hbox} [:QLabel {:text "Recent entries" :stretch 1}]
       [:QLabel {:id :today :object-name "today"}]
@@ -252,7 +257,10 @@
   (let [{:keys [entries history running]} (:snapshot @state)
         now ((get-in svc [:clock :now])) zone (get-in svc [:clock :zone])
         ids (ui/ids (part ctx :mount))]
-    (qt/set! (:elapsed ids) :text (chrono/format-clock (if running (d/elapsed running now) 0)))
+    (qt/set! (:elapsed-time ids) :text (chrono/format-clock (if running (d/elapsed running now) 0)))
+    (qt/set! (:tracking-since ids) :text
+             (if running (str "Tracking since " (subs (editor/inline-time zone (:start running)) 0 5)) ""))
+    (qt/set! (:tracking-since ids) :visible (boolean running))
     (qt/set! (:today ids) :text (str "Today: " (chrono/format-clock
                                                 (d/today-total (cond-> (or history entries) running (conj running)) now zone))))))
 
@@ -380,13 +388,17 @@
     (add-pages! win (ui/root m) (part ctx :reports) (part ctx :projects) (:root prefs))
     (log/watch-status! (:state ctx))
     (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)
-                  elapsed QPushButton (:elapsed (ui/ids m))]
+                  elapsed QLabel (:elapsed-time (ui/ids m))
+                  since QLabel (:tracking-since (ui/ids m))]
       (cpp/.setWidget area contents)
       ;; Set only the font so the ticker keeps inheriting the system palette.
       (let [font (cpp/QFont (cpp/.font elapsed))]
         (cpp/.setPixelSize font (cpp/int 30))
         (cpp/.setBold font (cpp/bool true))
         (cpp/.setFont elapsed font))
+      ;; Both lines are part of the same button, including for mouse input.
+      (cpp/.setAttribute elapsed cpp/Qt.WA_TransparentForMouseEvents)
+      (cpp/.setAttribute since cpp/Qt.WA_TransparentForMouseEvents)
       nil)
     (let [ticker (:elapsed (ui/ids m))]
       (qt/on! ticker :clicked (mount-start-popup! ctx ticker)))

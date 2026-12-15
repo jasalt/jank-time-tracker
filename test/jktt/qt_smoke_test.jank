@@ -93,7 +93,9 @@
         (fn [] (check "day header" ["Fri Jan 02" "Total   01:30:00"]
                       [(a/text "day-2026-01-02") (a/text "total-2026-01-02")]))
         (fn [] (check "entries shown" ["late" "early"] [(a/text "title-b") (a/text "title-a")]))
-        (fn [] (check "idle" ["Start" "00:00:00" ""] [(a/text "start-stop") (a/text "elapsed") (a/text "status")]))
+        (fn [] (check "idle" ["Start" "00:00:00" ""] [(a/text "start-stop") (a/text "elapsed-time") (a/text "status")])
+          (check "no tracking start caption while idle" false
+                 (qt/get (qt/find (:owner @tracker/current) "tracking-since") :visible)))
         (fn [] (check "projects offered" "No project" (a/text "project"))
           (check "adding a task requires a project" false
                  (qt/get (qt/find (:owner @tracker/current) "tracker-add-task") :enabled)))
@@ -375,7 +377,7 @@
         (wait "the start" (status-is "Starting timer complete."))
         (fn [] (check "running" "Stop" (a/text "start-stop"))
           (swap! now + 5000))
-        (wait "the ticker to advance by itself" (fn [] (= "00:00:05" (a/text "elapsed"))))
+        (wait "the ticker to advance by itself" (fn [] (= "00:00:05" (a/text "elapsed-time"))))
         (fn [] (reset! now (at "2026-01-02T10:00:00Z")))
         (fn [] (check "the started entry has the form's values, billable from the project"
                       ["GUI work" "p1" "t2" true]
@@ -413,8 +415,12 @@
         (fn [] (check "saved" ["GUI work, revised" false] ((juxt :description :billable) (running state))))
         (fn [] (a/screenshot! "target/screenshots/running.png")
           (a/type! "description" "Unsaved draft")
-          (a/click! "elapsed"))
-        (wait "ticker opens the start time popup"
+          (let [win (:owner @tracker/current)
+                caption (qt/find win "tracking-since")
+                {:keys [x y width height]} (qt/get caption :geometry)]
+            (check "ticker shows its start time" "Tracking since 10:00" (a/text "tracking-since"))
+            (qt-test/press! (qt/find win "elapsed") (+ x (quot width 2)) (+ y (quot height 2)) :left)))
+        (wait "clicking the ticker caption opens the start time popup"
               (fn [] (qt/get (qt/find (:owner @tracker/current) "timer-start-popup") :visible)))
         (fn [] (check "current start time prefilled" "10:00:00" (a/text "timer-start-time"))
           (a/type! "timer-start-time" "11:00")
@@ -426,7 +432,8 @@
         (fn [] (check "start edit keeps the timer running and draft unsaved"
                       [(at "2026-01-02T09:55:00Z") "GUI work, revised" "Unsaved draft" "00:05:00" "Stop"]
                       [(:start (running state)) (:description (running state)) (a/text "description")
-                       (a/text "elapsed") (a/text "start-stop")])
+                       (a/text "elapsed-time") (a/text "start-stop")])
+          (check "caption follows the edited start" "Tracking since 09:55" (a/text "tracking-since"))
           (a/click! "elapsed"))
         (wait "reopen the start popup"
               (fn [] (qt/get (qt/find (:owner @tracker/current) "timer-start-popup") :visible)))
@@ -554,7 +561,7 @@
                                            (= "Stop" (a/text "start-stop")))))
         (fn [] (check "the old window is gone" false (qt/alive? @stopped-id))
           (swap! now + 7000))
-        (wait "the new window's ticker" (fn [] (= "00:00:07" (a/text "elapsed"))))
+        (wait "the new window's ticker" (fn [] (= "00:00:07" (a/text "elapsed-time"))))
         (fn [] (a/type! "description" "edited after rebuild") (a/click! "start-stop"))
         (wait "the new window still confirms" (fn [] (some? (confirm/current))))
         (fn [] (a/click-in! (confirm/current) "stop-discard"))
