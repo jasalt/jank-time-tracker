@@ -1,11 +1,11 @@
 (ns jktt.launch
-  "Cold test launchers. The shell entry points set the checkout root."
+  "Cold test launchers. Run from the checkout root."
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [clojure.java.io :as io]
+            [jktt.build :as build]
+            [jktt.env :as env]
             [org.httpkit.server :as http]))
-
-(load-file "tools/jktt/env.clj")
 
 (load-file "test/echo_server.bb")
 
@@ -25,7 +25,7 @@
 
 (defn units! [selected]
   (let [args (into ["-I" "src" "--module-path" "src:test" "run-main" "jktt.test-runner" "--"] selected)
-        opts (jktt.env/command (jktt.env/environment false) args)
+        opts (env/command (env/environment false) args)
         server (echo-server/start!)]
     (try
       (run-checked! (assoc-in opts [:extra-env "JKTT_TEST_SERVER"] (str "http://127.0.0.1:" (http/server-port server)))
@@ -33,20 +33,8 @@
       (finally (http/server-stop! server)))))
 
 (defn smoke! []
-  (p/shell "./build.sh smoke")
+  (build/build! :smoke)
   (fs/create-dirs "target/screenshots")
   (run-checked! {:cmd ["target/jktt-qt-smoke"]
                  :extra-env {"QT_QPA_PLATFORM" (or (not-empty (System/getenv "QT_QPA_PLATFORM")) "offscreen")}}
                 #"assertions: [1-9]\d* passed / 0 failed"))
-
-(defn main [[suite & args]]
-  (case suite
-    "smoke" (smoke!)
-    "unit" (if (= "--warm" (first args))
-             (if (next args)
-               (do (binding [*out* *err*] (println "Usage: ./run-tests --warm (all unit namespaces only)")) 2)
-               (p/exec "./run-smoke-dev" "unit"))
-             (units! args))))
-
-(when (= *file* (System/getProperty "babashka.file"))
-  (System/exit (main *command-line-args*)))

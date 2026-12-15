@@ -61,11 +61,11 @@ report what you verified there and what you didn't.
   `brepl -e "(require 'jktt.gui-checks) (jktt.gui-checks/check-tracker-layout!)"`.
   Check `:ok?`; this only tests the current width. Don't rebuild the AOT smoke
   binary after every small visual edit.
-- For fast unit feedback use `./run-tests --warm` (alias `./run-smoke-dev unit`).
+- For fast unit feedback use `bb test:warm` (alias `bb smoke:dev unit`).
   This runs all unit tests, including HTTP, without initializing the GUI. For a
-  subset use the cold `./run-tests jktt.domain-test` form. Keep `./run-tests`
+  subset use the cold `bb test jktt.domain-test` form. Keep `bb test`
   as the clean pre-commit check; a reload can retain old state.
-- For full GUI feedback run `./run-smoke-dev`; `./run-smoke-dev all` runs units
+- For full GUI feedback run `bb smoke:dev`; `bb smoke:all` runs units
   then GUI in the same worker. Both summaries must pass. The first request for
   each suite pays its JIT cost, even if the other suite is already warm.
   No human startup, terminal session or visible fixture is needed. Allow at least
@@ -77,10 +77,10 @@ report what you verified there and what you didn't.
     Don't stop it after each edit.
   - Check the footer for warm reuse, reloaded namespaces or a cold start.
     Existing unit tests, GUI checks/scenario and selected application namespaces
-    (see `reload-order` in `run-smoke-dev`) reload in place. Unsupported edits and
+    (see `reload-order` in `run-smoke-dev.clj`) reload in place. Unsupported edits and
     native header changes trigger a cold start. Failed runs are not retried;
     the next invocation starts a fresh worker.
-  - `./run-smoke-dev status` checks without starting; `stop` releases memory;
+  - `bb smoke:dev status` checks without starting; `stop` releases memory;
     `restart` forces a cold run. Use `restart` after changing external libraries
     or if you suspect stale state. See `target/smoke-dev/runner.log` for runner
     failures. Never point the smoke scenario at the visible app's nREPL.
@@ -88,8 +88,12 @@ report what you verified there and what you didn't.
     isolated lifecycle and HTTP framing tests (no Qt or JIT startup). Check
     `devenv shell -- bb test/smoke_dev_test.bb` too if the pinned Babashka
     version differs from the one on PATH.
-- `./run-tests`: unit tests, headless.
-- `./run-smoke`: GUI scenario on the fake backend. Two intentional `threw` lines
-  are expected.
-
-Run `./run-tests` and the default `./run-smoke` before committing.
+- Before committing, run `bb test` (headless unit tests). Neither smoke
+  runner is a required pre-commit step.
+- Run the full AOT smoke test (`bb smoke`, including `OPT=0` variants) only
+  on explicit request or when there is a concrete, high-risk AOT issue the JIT
+  runner cannot verify. Examples: a linker or toolchain change affecting the
+  compiled GUI, a suspected optimization-only failure, or final release validation
+  of the AOT build. Before running it unprompted, state the specific risk and why
+  `bb smoke:dev` is insufficient. Routine commits, UI edits and native interop
+  changes alone do not qualify. Two intentional `threw` lines are expected.

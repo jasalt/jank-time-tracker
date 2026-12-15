@@ -18,7 +18,7 @@ and use the same configuration.
 - For the desktop targets, a sibling `../cljn-qt` checkout (or set `CLJN_QT=/path/to/cljn-qt`).
 - Either **[devenv](https://devenv.sh)** (recommended) or a manual setup.
   - devenv: a [ClojureNative](https://github.com/clojurenative/clojurenative)
-    (formerly jank) checkout next to this one (`../clojurenative`). Run `devenv shell` (or `devenv shell -- ./build.sh`): it
+    (formerly jank) checkout next to this one (`../clojurenative`). Run `devenv shell` (or `devenv shell -- bb build`): it
     provides jank, Qt 6, libcurl and Babashka from one pinned nixpkgs, so
     nothing else is installed or patched. The first run builds jank.
   - Manual: jank with working AOT (`jank check-health`), libcurl and Qt 6
@@ -29,23 +29,23 @@ and use the same configuration.
 
 ## Build and run
 
-Run `bb tasks` from the checkout root to list the tasks in `bb.edn`. The
-original entry points remain available. For example, `bb test jktt.domain-test`
-runs one namespace and `bb smoke:dev status` checks the shared worker.
+Run `bb tasks` from the checkout root to list available tasks. For example,
+`bb test jktt.domain-test` runs one namespace and `bb smoke:dev status` checks
+the shared worker.
 
-| Babashka task | Original command | Result |
-| --- | --- | --- |
-| `bb build` | `./build.sh` | `target/jktt` and `target/jktt-qt` |
-| `bb build:cli` / `bb build:qt` | `./build.sh cli` / `./build.sh qt` | only one of them |
-| `bb gui-dev` | `./build.sh gui-dev` | interactive fixture and nREPL |
-| `bb test` | `./run-tests` | clean unit, contract and CLI tests |
-| `bb test:warm` | `./run-tests --warm` | unit tests in the shared worker |
-| `bb test:tools` | — | offline Babashka tooling tests, no Jank build |
-| `bb smoke:dev` | `./run-smoke-dev` | offscreen GUI scenario in the worker |
-| `bb smoke:all` | `./run-smoke-dev all` | unit and GUI tests in the worker |
-| `bb smoke` | `./run-smoke` | standalone AOT GUI scenario |
-| `bb e2e:kimai:cli OUT [PROJECT_ID ACTIVITY_ID]` | `scripts/kimai-cli-e2e.sh OUT [PROJECT_ID ACTIVITY_ID]` | Kimai K01–K11 through the CLI |
-| `bb e2e:kimai:gui OUT` | `scripts/kimai-gui-e2e.sh OUT` | Kimai scenarios through the window |
+| Babashka task | Result |
+| --- | --- |
+| `bb build` | `target/jktt` and `target/jktt-qt` |
+| `bb build:cli` / `bb build:qt` | Build an individual binary |
+| `bb gui-dev` | Interactive fixture and nREPL |
+| `bb test [jktt.domain-test ...]` | Clean unit, contract and CLI tests |
+| `bb test:warm` | Unit tests in the shared worker |
+| `bb test:tools` | Offline Babashka tooling tests, no Jank build |
+| `bb smoke:dev` | Offscreen GUI scenario; `status`, `stop`, `restart` manage the worker |
+| `bb smoke:all` | Unit and GUI tests in the worker |
+| `bb smoke` | Standalone AOT GUI scenario |
+| `bb e2e:kimai:cli OUT [PROJECT_ID ACTIVITY_ID]` | Kimai K01–K11 through the CLI |
+| `bb e2e:kimai:gui OUT` | Kimai scenarios through the window |
 
 `JANK=/path/to/jank` picks the jank, `OPT=3` the optimization level. A build
 takes about a minute per binary. `tools/jktt/env.clj` resolves the compiler and native flags for builds and tests:
@@ -60,7 +60,7 @@ launcher with a stand-in. It needs no credentials or running server.
 For live runs, set `KIMAI_TOKEN_FILE` to a file containing the fixture token.
 `KIMAI_URL` defaults to `http://127.0.0.1:8001`. Use a dedicated test user with
 no active timer: the scenarios create, edit, stop and delete entries and leave
-a completed entry as evidence. Run `./build.sh cli` first for the CLI test (or
+a completed entry as evidence. Run `bb build:cli` first for the CLI test (or
 set `JKTT` to the binary); project and activity IDs default to `1`. The GUI
 launcher builds its binaries and expects `E2E Project` and `E2E Activity` first.
 Both use a temporary configuration and write results to `OUT`. The CLI stops
@@ -103,7 +103,7 @@ plus the current timer.
 
 ## Interactive GUI development
 
-Run `devenv shell -- gui-dev` (or `./build.sh gui-dev` in a manual setup) from
+Run `devenv shell -- gui-dev` (or `bb gui-dev` in a manual setup) from
 a graphical terminal. The fixture window uses the in-memory test provider, not saved
 credentials or live services. It starts with a running timer, repeated sessions
 that form expandable groups, and time in **Last week** and **Last month** for
@@ -142,11 +142,11 @@ fixture data, resizing the window or clicking controls.
 ### Fast test iterations
 
 ```sh
-./run-tests --warm      # all unit tests (same as ./run-smoke-dev unit)
-./run-smoke-dev         # GUI scenario only, with fresh fake data
-./run-smoke-dev all     # unit tests, then GUI; both must pass
-./run-smoke-dev status  # check the worker PID without starting it
-./run-smoke-dev stop    # release memory or force the next request to start clean
+bb test:warm            # all unit tests (same as bb smoke:dev unit)
+bb smoke:dev            # GUI scenario only, with fresh fake data
+bb smoke:all            # unit tests, then GUI; both must pass
+bb smoke:dev status     # check the worker PID without starting it
+bb smoke:dev stop       # release memory or force the next request to start clean
 ```
 
 These commands share one checkout-local Jank worker (Babashka on Linux, same
@@ -165,12 +165,11 @@ Edits to existing unit tests and selected application functions (including
 `domain`, `view-model` and `qt`) reload in place. Changes to top-level names,
 native headers or other unsupported sources start a fresh worker. The worker
 also recycles after failure, after 15 idle minutes or at 4 GiB RSS. Use
-`./run-smoke-dev restart` for a cold GUI run. Reloads can retain state; use
-`./run-tests` for a clean pre-commit check or `./run-tests jktt.domain-test`
-for selected namespaces. This is a development shortcut, not a substitute for
-the pre-commit AOT check.
+`bb smoke:dev restart` for a cold GUI run. Reloads can retain state; use
+`bb test` for a clean pre-commit check or `bb test jktt.domain-test`
+for selected namespaces. Neither smoke runner is required before committing.
 
-For manual control instead, `./build.sh smoke-dev` runs a separate interactive
+For manual control instead, `bb build:smoke-dev` runs a separate interactive
 worker. At its prompt, type a command followed by Enter:
 
 - Enter alone repeats with fresh fake data **without** reloading source.
@@ -178,8 +177,9 @@ worker. At its prompt, type a command followed by Enter:
   Use `vt` for both. Restart for changes to other namespaces or native headers.
 - `q` quits. This interactive loop is not a CI runner.
 
-For a standalone build during development try `OPT=0 ./run-smoke` (first build
-warms a separate cache). Still run the default `./run-smoke` before committing.
+Reserve the full AOT scenario (`bb smoke`) for explicit requests or concrete,
+high-risk AOT checks the JIT runner cannot cover (see `AGENTS.md`).
+The `OPT=0 bb smoke` variant uses a separate build cache.
 
 ### Tester component playground
 
@@ -268,11 +268,11 @@ PID User     Command                         Swap      USS      PSS      RSS
 
 ## Testing
 
-- `./run-tests`: time, config, JSON transport
+- `bb test`: time, config, JSON transport
   (against a local Babashka HTTP Kit server), Clockify and Kimai contracts (against an
   in-memory transport), use cases and CLI (against an in-memory provider), and
   the view model.
-- `./run-smoke`: assertions through the real window over the in-memory
+- `bb smoke`: assertions through the real window over the in-memory
   provider: loading, the form, start, save, stop, continue, delete, an error,
   refresh and a handler that throws; stale task lookups, partial Continue
   failure, the busy guard under handler errors, and rows left alone while

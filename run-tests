@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-# ./run-tests [jktt.domain-test ...] or ./run-tests --warm
-cd "$(dirname "$0")" || exit 1
-exec bb tools/jktt/launch.clj unit "$@"

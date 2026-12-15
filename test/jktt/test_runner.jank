@@ -1,5 +1,5 @@
 (ns jktt.test-runner
-  "Entry point for ./run-tests: runs clojure.test over the test namespaces,
+  "Entry point for bb test: runs clojure.test over the test namespaces,
   prints a summary and exits non-zero on any failure."
   (:require [clojure.test :as t])
   (:include "cstdlib"))

@@ -3,7 +3,8 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [cheshire.core :as json]
-            [clojure.string :as str]))
+            [clojure.string :as str]
+            [jktt.build :as build]))
 
 (def root (fs/parent (fs/parent (fs/canonicalize *file*))))
 
@@ -147,8 +148,8 @@
   (errors! ctx activity))
 
 (defn gui! [{:keys [auth env token results out] :as ctx}]
-  (doseq [target ["cli" "kimai-gui"]]
-    (p/shell (str (fs/path root "build.sh")) target))
+  (build/build! :cli)
+  (build/build! :kimai-gui)
   (apply run ctx "configure" auth)
   (when (:running (snapshot ctx)) (throw (ex-info "Fixture already has a running timer" {})))
   (let [{:keys [exit] :as proc} (p/sh {:cmd [(str (fs/path root "target/jktt-qt-kimai")) out]

@@ -1,33 +1,40 @@
-{:tasks
- {:requires ([babashka.process :as process])
-  :init (defn launch [& cmd]
-          (process/exec {:cmd (into (vec cmd) *command-line-args*)}))
-
+{:paths ["tools"]
+ :tasks
+ {:requires ([babashka.process :as process]
+             [jktt.build :as compiler]
+             [jktt.launch :as launch])
   build       {:doc "Build the CLI and desktop application"
-               :task (launch "./build.sh")}
+               :task (do (compiler/build! :cli) (compiler/build! :qt))}
   build:cli   {:doc "Build target/jktt"
-               :task (launch "./build.sh" "cli")}
+               :task (compiler/build! :cli)}
   build:qt    {:doc "Build target/jktt-qt"
-               :task (launch "./build.sh" "qt")}
+               :task (compiler/build! :qt)}
+  build:smoke {:doc "Build the standalone GUI scenario without running it"
+               :task (compiler/build! :smoke)}
+  build:smoke-dev {:doc "Build the separate interactive smoke worker"
+                   :task (compiler/build! :smoke-dev)}
+  build:kimai {:doc "Build the Kimai GUI scenario without running it"
+               :task (compiler/build! :kimai-gui)}
   gui-dev     {:doc "Start the interactive fixture with nREPL"
-               :task (launch "./build.sh" "gui-dev")}
+               :task (compiler/build! :gui-dev)}
 
   test        {:doc "Run clean unit tests, optionally naming test namespaces"
-               :task (launch "./run-tests")}
+               :task (System/exit (launch/units! *command-line-args*))}
   test:warm   {:doc "Run all unit tests in the shared JIT worker"
-               :task (launch "./run-tests" "--warm")}
+               :task (if (seq *command-line-args*)
+                       (do (println "Use bb test for selected namespaces.") (System/exit 2))
+                       (process/exec "bb" "run-smoke-dev.clj" "unit"))}
   test:tools  {:doc "Test the compiler setup, launchers, supervisor and HTTP fixture offline"
                :task (do (shell "bb test/launchers_test.bb")
                          (shell "bb test/smoke_dev_test.bb")
                          (shell "bb test/kimai_test.bb"))}
   smoke       {:doc "Build and run the standalone AOT GUI scenario"
-               :task (launch "./run-smoke")}
+               :task (System/exit (launch/smoke!))}
   smoke:dev   {:doc "Run the offscreen JIT scenario or manage the worker: status, stop, restart"
-               :task (launch "./run-smoke-dev")}
+               :task (process/exec {:cmd (into ["bb" "run-smoke-dev.clj"] *command-line-args*)})}
   smoke:all   {:doc "Run unit and GUI tests in the shared JIT worker"
-               :task (launch "./run-smoke-dev" "all")}
-
+               :task (process/exec "bb" "run-smoke-dev.clj" "all")}
   e2e:kimai:cli {:doc "Mutate a disposable Kimai fixture: OUT [PROJECT_ID ACTIVITY_ID]"
-                 :task (launch "bb" "scripts/kimai.clj" "cli")}
+                 :task (process/exec {:cmd (into ["bb" "scripts/kimai.clj" "cli"] *command-line-args*)})}
   e2e:kimai:gui {:doc "Build and drive the GUI against a disposable Kimai fixture: OUT"
-                 :task (launch "bb" "scripts/kimai.clj" "gui")}}}
+                 :task (process/exec {:cmd (into ["bb" "scripts/kimai.clj" "gui"] *command-line-args*)})}}}

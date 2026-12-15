@@ -1,7 +1,7 @@
 (ns jktt.qt-smoke-test
   "Drives the real jktt-qt window over the in-memory fake backend: typing,
   choosing, clicking and reading go through Qt. Headless with
-  QT_QPA_PLATFORM=offscreen. Build and run with ./run-smoke."
+  QT_QPA_PLATFORM=offscreen. Build and run with bb smoke."
   (:require [clojure.string :as str]
             [jktt.automation :as a]
             [cljn-qt.core :as qt]

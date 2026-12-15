@@ -38,7 +38,7 @@
 (deftest gui-launcher
   (let [out (str (fs/create-temp-dir)) builds (atom [])]
     (try
-      (with-redefs [p/shell (fn [_ target] (swap! builds conj target))
+      (with-redefs [jktt.build/build! (fn [target] (swap! builds conj target))
                     p/sh (fn [{:keys [cmd env]}]
                            (is (nil? (env "GTT_API_KEY")))
                            (case (second cmd)
@@ -48,7 +48,7 @@
                                  (is (seq (env "QT_QPA_PLATFORM")))
                                  {:exit 0 :out (str token "\n0 failure(s), 35 passed\n")})))]
         (kimai/launch! :gui [out] token))
-      (is (= ["cli" "kimai-gui"] @builds))
+      (is (= [:cli :kimai-gui] @builds))
       (is (= "<redacted>\n0 failure(s), 35 passed\n" (slurp (str out "/gui-results.txt"))))
       (finally (fs/delete-tree out)))))
 
@@ -56,7 +56,7 @@
   (is (= "API key/token: <redacted>" (kimai/redact token "API key/token: *****cret")))
   (let [out (str (fs/create-temp-dir))]
     (try
-      (with-redefs [p/shell (constantly nil)
+      (with-redefs [jktt.build/build! (constantly nil)
                     p/sh (fn [{:keys [cmd]}]
                            (case (second cmd)
                              "configure" {:exit 0 :out "configured"}

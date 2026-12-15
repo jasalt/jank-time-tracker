@@ -28,7 +28,7 @@
 
 (deftest curl-transport
   (if-not server
-    (println "skipped: JKTT_TEST_SERVER is not set (run ./run-tests)")
+    (println "skipped: JKTT_TEST_SERVER is not set (run bb test)")
     (do
       (testing "a body, headers and the method reach the server"
         (let [{:keys [status body]} (curl/send! {:method "PATCH" :url (str server "/echo?x=1")

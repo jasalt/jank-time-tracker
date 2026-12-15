@@ -12,7 +12,7 @@
 
 (def worker "#!/bin/sh
 case $JKTT_TEST_SERVER in http://127.0.0.1:*) ;; *) exit 1;; esac
-cmd=$2
+cmd=$1
 while true; do
   echo \"worker $$ command $cmd\"
   if test -f hang; then exec sleep 30; fi
@@ -32,7 +32,7 @@ done
 (defn path [name] (str (fs/path *root* name)))
 
 (defn call [& [action expected]]
-  (let [proc (p/process {:cmd (cond-> [(path "run-smoke-dev")] action (conj action))
+  (let [proc (p/process {:cmd (cond-> ["bb" (path "run-smoke-dev.clj")] action (conj action))
                          :out :string :err :out :extra-env {"CLJN_QT" (path "qt")}})
         {:keys [exit out]} (deref (future @proc) 10000 nil)]
     (when-not exit (p/destroy-tree proc))
@@ -116,15 +116,16 @@ done
 (defn isolated [test]
   (binding [*root* (fs/create-temp-dir {:prefix "smoke-dev-"})]
     (try
-      (doseq [dir ["src/jktt" "test/jktt" "tools/jktt" "qt/src"]] (fs/create-dirs (path dir)))
-      (doseq [file ["src/jktt/qt.jank" "test/jktt/gui_checks.jank" "tools/jktt/env.clj" "devenv.nix"]]
+      (doseq [dir ["src/jktt" "test/jktt" "test" "tools/jktt" "qt/src"]] (fs/create-dirs (path dir)))
+      (doseq [file ["src/jktt/qt.jank" "test/jktt/gui_checks.jank" "tools/jktt/env.clj" "tools/jktt/build.clj" "tools/jktt/launch.clj" "devenv.nix"]]
         (spit (path file) ""))
       (fs/copy "test/echo_server.bb" (path "test/echo_server.bb"))
-      (spit (path "run-smoke-dev") (-> (slurp "run-smoke-dev")
-                                       (str/replace "(* 15 60 1000)" "2000")
-                                       (str/replace "run-ms 300000" "run-ms 500")))
-      (spit (path "build.sh") worker)
-      (doseq [file ["build.sh" "run-smoke-dev"]] (fs/set-posix-file-permissions (path file) "rwx------"))
+      (spit (path "run-smoke-dev.clj") (-> (slurp "run-smoke-dev.clj")
+                                          (str/replace "(* 15 60 1000)" "2000")
+                                          (str/replace "run-ms 300000" "run-ms 500")))
+      (spit (path "bb.edn") (pr-str '{:paths ["tools"] :tasks {build:smoke-dev (babashka.process/exec "./worker" (first *command-line-args*))}}))
+      (spit (path "worker") worker)
+      (doseq [file ["worker" "run-smoke-dev.clj"]] (fs/set-posix-file-permissions (path file) "rwx------"))
       (try (test) (finally (call "stop")))
       (finally (fs/delete-tree *root*)))))
 

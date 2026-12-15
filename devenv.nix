@@ -30,6 +30,6 @@ in
   '';
 
   scripts.gui-dev.exec = ''
-    cd "$DEVENV_ROOT" && exec ./build.sh gui-dev
+    cd "$DEVENV_ROOT" && exec bb gui-dev
   '';
 }

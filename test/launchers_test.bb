@@ -1,8 +1,8 @@
 #!/usr/bin/env bb
 (ns launchers-test
-  (:require [clojure.test :refer [deftest is run-tests]]))
-
-(load-file "tools/jktt/launch.clj")
+  (:require [clojure.test :refer [deftest is run-tests]]
+            [jktt.build :as build]
+            [jktt.launch]))
 
 (deftest compiler-flags
   (is (= ["-I" "/test dir" "-D" "QT_CORE" "-L" "/libs" "-lQt6Core"]
@@ -13,6 +13,16 @@
                             :env {"JANK_EXTRA_FLAGS" " -foo"}}
                            ["-O2" "-I" "src" "compile" "jktt.qt"])))
   (is (thrown-with-msg? Exception #"Cannot find" (jktt.env/executable "/missing/jank" false))))
+
+(deftest target-arguments
+  (let [args #(build/arguments (build/targets %1) "qt src" "0" %2)]
+    (is (= ["-O0" "-I" "src" "--module-path" "src" "compile" "jktt.cli" "--name" "jktt"]
+           (args :cli nil)))
+    (is (= ["-O0" "-I" "src" "-I" "qt src" "--module-path" "qt src:src:test"
+            "compile" "jktt.qt-kimai-test" "--name" "jktt-qt-kimai"] (args :kimai-gui nil)))
+    (is (= ["-I" "src" "-I" "qt src" "--module-path" "qt src:src:test"
+            "run-main" "jktt.smoke-dev" "--" "unit"] (args :smoke-dev ["unit"])))
+    (is (= ["run-main" "jktt.gui-dev"] (take-last 2 (args :gui-dev nil))))))
 
 (deftest process-result
   (let [run (fn [script]

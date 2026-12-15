@@ -14,21 +14,16 @@
 
 (def root (fs/parent (fs/canonicalize *file*)))
 (def state (fs/path root "target/smoke-dev"))
-;; The old Python supervisor used a different wire protocol and lock type.
 (def socket-path (fs/path state "runner-bb.sock"))
 (def address (UnixDomainSocketAddress/of socket-path))
 (def idle-ms (* 15 60 1000))
 (def run-ms 300000)
 (def prompt "Enter: repeat | v: reload view | t: reload tests | q: quit")
-(def script (fs/path root "run-smoke-dev"))
+(def script (fs/path root "run-smoke-dev.clj"))
 (def echo-file (fs/path root "test/echo_server.bb"))
-(load-file (str echo-file))
-
-;; Reload providers before consumers. Other sources (including external macro
-;; providers), native headers, new/removed files and changed definitions go cold.
+(load-file (str (fs/path root "test/echo_server.bb")))
 (def reload-order ["domain" "jsonx" "clockify" "kimai" "config" "log" "view_model"
                    "app" "cli" "qt" "gui_checks" "qt_smoke_test"])
-
 (defn sha [bytes]
   (format "%064x" (java.math.BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") bytes))))
 
@@ -41,7 +36,7 @@
 
 (defn inputs []
   (let [qt (fs/path (.resolve root (or (System/getenv "CLJN_QT") "../cljn-qt")) "src")
-        files (concat (map #(fs/path root %) ["build.sh" "tools/jktt/env.clj" "run-smoke-dev" "devenv.nix"])
+        files (concat (map #(fs/path root %) ["bb.edn" "tools/jktt/build.clj" "tools/jktt/env.clj" "tools/jktt/launch.clj" "run-smoke-dev.clj" "devenv.nix"])
                       (mapcat #(filter fs/regular-file? (fs/glob % "**"))
                               [(fs/path root "src") (fs/path root "test") qt]))
         hot (atom {})
@@ -114,7 +109,7 @@
       (do (stop! old)
           (let [proc (p/process {:dir (str root) :err :out :shutdown p/destroy-tree
                                  :extra-env {"JKTT_TEST_SERVER" (str "http://127.0.0.1:" port)}}
-                                "./build.sh" "smoke-dev" suite)]
+                                "bb" "build:smoke-dev" suite)]
             (reset! worker (assoc proc :reader (io/reader (:out proc)))))))
     (swap! worker assoc :hot hot :cold cold)
     (let [[code output] (timed run-ms "test worker" #(scenario! @worker suite))]
@@ -198,7 +193,7 @@
   (cond
     (= action "--serve") (serve!)
     (or extra (not (#{"unit" "run" "all" "status" "stop" "restart"} action)))
-    (do (println "Usage: ./run-smoke-dev [run|unit|all|status|stop|restart]")
+    (do (println "Usage: bb smoke:dev [run|unit|all|status|stop|restart]")
         (System/exit (if (#{"-h" "--help"} action) 0 2)))
     :else
     (try (let [[code output] (client! action)]

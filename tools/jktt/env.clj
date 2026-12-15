@@ -71,7 +71,3 @@
 (defn command [{:keys [executable qt curl env]} args]
   (let [[opts rest-args] (split-with #(str/starts-with? % "-O") args)]
     {:cmd (vec (concat [executable] opts qt curl rest-args)) :extra-env env}))
-
-(when (= *file* (System/getProperty "babashka.file"))
-  (let [[mode & args] *command-line-args*]
-    (p/exec (command (environment (case mode "qt" true "cli" false)) args))))
