@@ -1,25 +1,4 @@
 #!/usr/bin/env bash
-# Run the tests under jank's JIT. No network or display needed; the HTTP
-# transport test serves itself with Babashka.
-#   ./run-tests                       all namespaces
-#   ./run-tests jktt.http-test ...    selected namespaces
-#   ./run-tests --warm                all namespaces in the shared dev worker
-# Env: JANK (jank executable, default: jank on PATH)
-set -euo pipefail
-cd "$(dirname "$0")"
-if [[ ${1:-} == --warm ]]; then
-  if (( $# != 1 )); then
-    echo 'Usage: ./run-tests --warm (all unit namespaces only)' >&2
-    exit 2
-  fi
-  exec ./run-smoke-dev unit
-fi
-
-# A local HTTP server for the transport test.
-coproc server { exec bb test/echo_server.bb; }
-trap 'kill "$server_PID" 2>/dev/null' EXIT
-read -r port <&"${server[0]}"
-export JKTT_TEST_SERVER=http://127.0.0.1:$port
-
-bb tools/jktt/env.clj cli -I src \
-  --module-path src:test run-main jktt.test-runner -- "$@"
+# ./run-tests [jktt.domain-test ...] or ./run-tests --warm
+cd "$(dirname "$0")" || exit 1
+exec bb tools/jktt/launch.clj unit "$@"

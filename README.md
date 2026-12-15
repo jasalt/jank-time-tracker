@@ -155,9 +155,10 @@ The worker loads each suite on first use, so a unit-only run doesn't initialize
 Qt. Allow about 45 seconds for the first unit run and a couple of minutes for
 the first GUI scenario. The HTTP transport tests use a local echo server.
 Requests serialize via a lock and Unix socket in `target/smoke-dev/`.
-The Babashka supervisor hosts the HTTP fixture in-process. Run
-`bb test/smoke_dev_test.bb` to check the supervisor and HTTP response framing
-without compiling Jank or launching Qt.
+The Babashka supervisor and the cold unit launcher each host their HTTP fixture
+in-process. `tools/jktt/launch.clj` streams cold unit and AOT smoke output and
+requires both a successful exit and a passing summary. Run `bb test:tools` to
+check the launchers and supervisor without compiling Jank or launching Qt.
 
 The footer reports `warm`, `reload` with the changed namespaces, or `cold start`.
 Edits to existing unit tests and selected application functions (including

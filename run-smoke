@@ -1,14 +1,3 @@
 #!/usr/bin/env bash
-# Build the desktop smoke test and drive jktt-qt over a fake backend.
-# Headless unless QT_QPA_PLATFORM is already set. Screenshots of the idle,
-# running and error states land in target/screenshots. Env: as build.sh.
-set -euo pipefail
-cd "$(dirname "$0")"
-./build.sh smoke
-mkdir -p target/screenshots
-# jank may print an uncaught setup error but return zero. Require the runner's
-# success summary as well as a successful process exit.
-log=$(mktemp)
-trap 'rm -f "$log"' EXIT
-QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen} target/jktt-qt-smoke 2>&1 | tee "$log"
-grep -Eq '^assertions: [1-9][0-9]* passed / 0 failed$' "$log"
+cd "$(dirname "$0")" || exit 1
+exec bb tools/jktt/launch.clj smoke "$@"
