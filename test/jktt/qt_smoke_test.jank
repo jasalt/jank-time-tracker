@@ -104,9 +104,13 @@
           (let [win (:owner @tracker/current)]
             (check "row icons" [true true] (mapv (fn [id] (icons/icon? (qt/find win id))) ["continue-a" "more-a"]))
             (qt/set! win :size {:width 660 :height 720})))
-        (fn [] (let [win (:owner @tracker/current)]
-                 (check "times hidden on narrow rows" false (times-visible? "a"))
-                 (qt/set! win :size {:width 300 :height 720})))
+        (wait "ticker below selectors when times are hidden"
+              (fn [] (let [win (:owner @tracker/current)
+                           selectors (qt/get (qt/find win "tracker-selectors") :geometry)
+                           ticker (qt/get (qt/find win "elapsed") :geometry)]
+                       (and (not (times-visible? "a"))
+                            (>= (:y ticker) (+ (:y selectors) (:height selectors)))))))
+        (fn [] (qt/set! (:owner @tracker/current) :size {:width 300 :height 720}))
         (wait "project and client info hides when it does not fit"
               (fn [] (not (a/exists? "context-a"))))
         (fn [] (let [win (:owner @tracker/current)]
@@ -419,8 +423,16 @@
           (a/screenshot! "target/screenshots/running.png")
           (a/type! "description" "Unsaved draft")
           (let [win (:owner @tracker/current)
-                caption (qt/find win "tracking-since")
-                {:keys [x y width height]} (qt/get caption :geometry)]
+                geometry (fn [id] (qt/get (qt/find win id) :geometry))
+                selectors (geometry "tracker-selectors")
+                ticker (geometry "elapsed")
+                {:keys [x y width height]} (geometry "tracking-since")
+                text-width (fn [id] (:width (qt/get (qt/find win id) :size-hint)))]
+            (check "ticker shares the wide row to the right of the selectors" true
+                   (and (= (:y selectors) (:y ticker))
+                        (>= (:x ticker) (+ (:x selectors) (:width selectors)))))
+            (check "wide ticker only reserves room for its text and padding"
+                   (+ 16 (max (text-width "elapsed-time") (text-width "tracking-since"))) (:width ticker))
             (check "ticker shows its start time" "Tracking since 10:00" (a/text "tracking-since"))
             (qt-test/press! (qt/find win "elapsed") (+ x (quot width 2)) (+ y (quot height 2)) :left)))
         (wait "clicking the ticker caption opens the start time popup"
