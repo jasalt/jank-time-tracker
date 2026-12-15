@@ -100,6 +100,7 @@
 (defn -main [& _]
   (reset! now (at "2026-01-02T10:00:00Z"))
   (let [state (fake/state [early late])
+        list-sizes (atom [])
         svc (app/service (fn [_] (fake/backend state)) (config/memory-store fake/config)
                          :clock (fake/clock #(deref now)))]
     (println "tracker")
@@ -132,7 +133,12 @@
                        (and (a/exists? "context-a") (not (times-visible? "a"))
                             (>= (:x ticker) (+ (:x selectors) (:width selectors)))
                             (< (:y ticker) (+ (:y selectors) (:height selectors)))))))
-        (fn [] (qt/set! (:owner @tracker/current) :size {:width 300 :height 720}))
+        (fn [] (let [ctx @tracker/current
+                     scroll (:scroll (ui/ids (tracker/part ctx :mount)))]
+                 (qt/on-event! (ui/root (tracker/part ctx :rows)) :resize
+                               (fn [{:keys [width]}]
+                                 (swap! list-sizes conj [width (:height (qt/get scroll :size))]) nil))
+                 (qt/set! (:owner ctx) :size {:width 300 :height 720})))
         (wait "project and client info hides while ticker stays beside controls"
               (fn [] (let [win (:owner @tracker/current)
                            selectors (qt/get (qt/find win "tracker-selectors") :geometry)
@@ -166,6 +172,10 @@
                                  (< (:y icon) (+ (:y controls) (:height controls)))
                                  (< (:y controls) (+ (:y icon) (:height icon)))))))
                  (check "title and duration remain" ["early" "01:00:00"] [(a/text "title-a") (a/text "duration-a")])
+                 (check "list dimensions never bounce while narrowing" true
+                        (and (boolean (seq @list-sizes)) (apply >= (map first @list-sizes))
+                             (apply >= (map second @list-sizes))))
+                 (reset! list-sizes [(last @list-sizes)])
                  (a/screenshot! "target/screenshots/narrow.png")
                  (qt/set! win :size {:width 850 :height 720})))
         (wait "project and client info returns" (fn [] (a/exists? "context-a")))
@@ -179,6 +189,10 @@
                  (check "wide description aligns with selectors"
                         (:width (qt/get (qt/find win "tracker-selectors") :geometry))
                         (:width (qt/get (qt/find win "tracker-description-row") :geometry)))
+                 (qt/off-event! (ui/root (tracker/part @tracker/current :rows)) :resize)
+                 (check "list dimensions never bounce while widening" true
+                        (and (> (count @list-sizes) 1) (apply <= (map first @list-sizes))
+                             (apply <= (map second @list-sizes))))
                  (check "times visible again" true (qt/get (qt/find win "times-a") :visible))
                  (check "project and task return to one row" (:y project) (:y task))
                  (check "wide selectors respect their maximum width" true

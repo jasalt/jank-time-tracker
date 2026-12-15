@@ -113,9 +113,11 @@
         [:QPushButton {:id :start-stop :object-name "start-stop" :text (if running "Stop" "Start")
                       :enabled (:primary-enabled c)
                       :on {:clicked #(t/toggle! ctx)}}]]
-       [:QWidget {:id :selectors :object-name "tracker-selectors" :maximum-width 446 :layout [:flow {:margins 0}]
-                  :cell [2 0]}
-        [:QWidget {:object-name "tracker-project-group" :stretch 1 :maximum-width 220 :layout [:grid {:margins 0 :spacing 4}]}
+       ;; Keep the grid shrinkable even while both groups occupy one row.
+       ;; One breakpoint moves the task group and switches both labels together.
+       [:QWidget {:id :selectors :object-name "tracker-selectors" :minimum-width 1 :maximum-width 446
+                  :layout [:grid {:margins 0 :spacing 6}] :cell [2 0]}
+        [:QWidget {:object-name "tracker-project-group" :cell [0 0] :maximum-width 220 :layout [:grid {:margins 0 :spacing 4}]}
          [:QPushButton {:id :project-icon :object-name "tracker-project-icon" :flat true :cell [0 0]
                         :maximum-width 16 :maximum-height 16 :accessible-name "Project"}]
          [:QLabel {:object-name "tracker-project-label" :text "Project" :cell [0 1] :visible (not compact-selectors?)}]
@@ -129,7 +131,8 @@
                          :maximum-width 32 :enabled (:inputs-enabled c) :tool-tip "Add project"
                          :on {:clicked #(project-form/open! ctx (fn [project select?]
                                                                  (t/project-created! ctx project select?)))}}]]]
-        [:QWidget {:object-name "tracker-task-group" :stretch 1 :maximum-width 220 :layout [:grid {:margins 0 :spacing 4}]}
+        [:QWidget {:object-name "tracker-task-group" :cell (if compact-selectors? [1 0] [0 1])
+                   :maximum-width 220 :layout [:grid {:margins 0 :spacing 4}]}
          [:QPushButton {:id :task-icon :object-name "tracker-task-icon" :flat true :cell [0 0]
                         :maximum-width 16 :maximum-height 16 :accessible-name "Task / activity"}]
          [:QLabel {:object-name "tracker-task-label" :text "Task / activity" :cell [0 1] :visible (not compact-selectors?)}]
