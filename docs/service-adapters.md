@@ -97,6 +97,11 @@ CLI reads one page of its `--limit`.
 | Tasks | `GET …/projects/{id}/tasks?is-active=true&page-size=100` | `GET /activities?project={id}&visible=1`, by name |
 | Task scope | one project | the project's activities plus global ones (no project) |
 
+Projects → Settings edits the billable default through Clockify's project `PUT`
+or Kimai's project `PATCH`. The tracker copies that default when selecting a
+project for a new timer. The entry's own Billable checkbox can override it;
+saving project settings does not change existing entries.
+
 Kimai ignores the `project` filter for an unknown project and returns every
 activity. The adapter keeps only global activities and the requested
 project's, so another project's activity is never offered.

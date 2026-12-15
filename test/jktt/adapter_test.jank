@@ -88,6 +88,9 @@
     (is (= {"isPublic" true "name" "Site" "billable" true "clientId" "c"}
            (json/read-str (:body (nth @requests 2)))))
     (is (= "PT7200S" (get-in (json/read-str (:body (last @requests))) ["timeEstimate" "estimate"])))
+    ((:update-project b) "w" "p" {:billable false})
+    (is (= ["PUT" {"isPublic" true "name" "Site" "billable" false}]
+           [(:method (last @requests)) (json/read-str (:body (last @requests)))]))
     (is (= "t2" (:id ((:create-task b) "w" "p" "Review"))))
     (is (= {"name" "Review"} (json/read-str (:body (last @requests)))))
     ((:rename-task b) "w" "p" "t" "Test")
@@ -99,6 +102,8 @@
     ((:update-project b) "default" "1" {:name "New" :color "#abcdef" :client-id "7" :estimate 5400})
     (is (= {"name" "New" "color" "#abcdef" "customer" 7 "timeBudget" "01:30:00"}
            (json/read-str (:body (last @requests)))))
+    ((:update-project b) "default" "1" {:billable false})
+    (is (= {"billable" false} (json/read-str (:body (last @requests)))))
     (is (= "3" (:id ((:create-task b) "default" "1" "Review"))))
     (is (= {"name" "Review" "project" 1 "visible" true} (json/read-str (:body (last @requests)))))
     ((:rename-task b) "default" "1" "2" "Write")

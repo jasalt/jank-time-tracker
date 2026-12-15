@@ -122,12 +122,13 @@
                                            "&order=DESC&orderBy=begin&page=" number "&size=" size)))))
 
      :update-project
-     (fn [_ id {:keys [name color client-id estimate]}]
+     (fn [_ id {:keys [name color client-id estimate billable] :as changes}]
        (request "PATCH" (str "/projects/" (http/escape id))
                 (json/write-str (cond-> {}
                                   name (assoc "name" name)
                                   color (assoc "color" color)
                                   client-id (assoc "customer" (numeric-id client-id "Kimai customer"))
+                                  (contains? changes :billable) (assoc "billable" billable)
                                   estimate (assoc "timeBudget" (chrono/format-clock (* estimate 1000)))))))
 
      :create-task

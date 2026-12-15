@@ -105,17 +105,18 @@
        (estimate-seconds (get-in (get* (project-url ws id)) ["timeEstimate" "estimate"])))
 
      :update-project
-     (fn [ws id {:keys [name color client-id estimate]}]
+     (fn [ws id {:keys [name color client-id estimate billable] :as changes}]
        (let [url (project-url ws id)
              old (j/object "Clockify" (get* url))]
-         (when (or name color client-id)
+         (when (or name color client-id (contains? changes :billable))
            (request c "PUT" url
                     (json/write-str
                      (cond-> (select-keys old ["name" "color" "clientId" "billable" "archived" "note" "isPublic"])
                        (contains? old "public") (assoc "isPublic" (get old "public"))
                        name (assoc "name" name)
                        color (assoc "color" color)
-                       client-id (assoc "clientId" client-id)))))
+                       client-id (assoc "clientId" client-id)
+                       (contains? changes :billable) (assoc "billable" billable)))))
          (when estimate
            (request c "PATCH" (str url "/estimate")
                     (json/write-str {"timeEstimate" (assoc (get old "timeEstimate")

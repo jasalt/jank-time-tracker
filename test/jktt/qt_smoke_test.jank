@@ -279,6 +279,8 @@
         (wait "color error" (fn [] (= "Enter a color as #RRGGBB" (a/text "project-message"))))
         (fn [] (a/type! "project-color" "#224466")
           (a/type! "project-name" "New website")
+          (check "settings show the project's billable default" true (a/checked? "project-billable"))
+          (a/toggle! "project-billable")
           (a/choose! "project-client" 0)
           (qt/set! (qt/find (:owner @tracker/current) "project-estimate") :value 4.5)
           (a/click! "save-project"))
@@ -290,7 +292,10 @@
         (fn [] (qt/set! (qt/find (:owner @tracker/current) "project-tabs") :current-index 2)
           (check "project name and client persisted" ["New website" "No client"]
                  [(a/text "project-name") (qt/get (qt/find (:owner @tracker/current) "project-client") :current-text)])
-          (a/type! "project-name" "Website") (a/choose! "project-client" 1) (a/click! "save-project"))
+          (check "non-billable default persisted and reopens unchecked" [false false]
+                 [(get-in @state [:projects 0 :billable]) (a/checked? "project-billable")])
+          (a/type! "project-name" "Website") (a/choose! "project-client" 1)
+          (a/toggle! "project-billable") (a/click! "save-project"))
         (wait "restored project" (fn [] (= "Saved." (a/text "project-message"))))
         (fn [] (a/click! "project-p2"))
         (wait "empty project" (fn [] (= "" (a/text "project-message"))))

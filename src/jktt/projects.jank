@@ -27,6 +27,8 @@
    [:QLineEdit {:id :color :object-name "project-color" :placeholder-text "#RRGGBB"}]
    [:QLabel {:text "Client"}]
    [:QComboBox {:id :client :object-name "project-client"}]
+   [:QCheckBox {:id :billable :object-name "project-billable" :text "Billable"
+                :tool-tip "Default for new time entries on this project"}]
    [:QLabel {:text "Hour estimate"}]
    [:QDoubleSpinBox {:id :estimate :object-name "project-estimate" :suffix " hours"
                      :maximum 1000000.0 :single-step 0.25 :keyboard-tracking false}]
@@ -91,6 +93,7 @@
 (defn- fields [ids clients]
   {:name (str/trim (qt/get (:name ids) :text)) :color (str/trim (qt/get (:color ids) :text))
    :client-id (:id (nth clients (qt/get (:client ids) :current-index) nil))
+   :billable (qt/get (:billable ids) :checked)
    :estimate (long (+ 0.5 (* 3600 (qt/get (:estimate ids) :value))))})
 
 (defn- populate! [ids project {:keys [clients estimate] :as details}]
@@ -103,6 +106,7 @@
     (qt/set! (:color ids) :text (or (:color project) ""))
     (qt/set-items! (:client ids) (mapv :name clients))
     (qt/set! (:client ids) :current-index (vm/index-of clients cid))
+    (qt/set! (:billable ids) :checked (boolean (:billable project)))
     (qt/set! (:estimate ids) :value (/ (double estimate) 3600.0))
     (assoc details :project project :clients clients :initial (fields ids clients))))
 
