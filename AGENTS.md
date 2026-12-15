@@ -57,18 +57,25 @@ report what you verified there and what you didn't.
   `brepl -e "(require 'jktt.gui-checks) (jktt.gui-checks/check-tracker-layout!)"`.
   Check `:ok?`; this only tests the current width. Don't rebuild the AOT smoke
   binary after every small visual edit.
-- For full GUI feedback during development, run `./run-smoke-dev` directly.
+- For fast unit feedback use `./run-tests --warm` (alias `./run-smoke-dev unit`).
+  This runs all unit tests, including HTTP, without initializing the GUI. For a
+  subset use the cold `./run-tests jktt.domain-test` form. Keep `./run-tests`
+  as the clean pre-commit check; a reload can retain old state.
+- For full GUI feedback run `./run-smoke-dev`; `./run-smoke-dev all` runs units
+  then GUI in the same worker. Both summaries must pass. The first request for
+  each suite pays its JIT cost, even if the other suite is already warm.
   No human startup, terminal session or visible fixture is needed. Allow at least
   320 seconds for a cold run (usually about two minutes), plus queue time if
   another run is active. Check its exit code and `assertions:` summary.
   - The first call starts a private offscreen JIT under `target/smoke-dev/`.
-    Calls serialize, reuse the process, and run the whole scenario with fresh data.
+    Calls serialize and share the JIT and HTTP echo server. Each GUI run uses fresh data.
     It exits after 15 minutes idle and recycles before another run at 4 GiB RSS.
     Don't stop it after each edit.
-  - Changes to `src/jktt/qt.jank` reload the view namespace; changes to
-    `test/jktt/{gui_checks,qt_smoke_test}.jank` reload checks and tests. Other
-    source or native header changes trigger a cold start. A failed run is not
-    retried silently; the next invocation starts a fresh worker.
+  - Check the footer for warm reuse, reloaded namespaces or a cold start.
+    Existing unit tests, GUI checks/scenario and selected application namespaces
+    (see `RELOAD` in `run-smoke-dev`) reload in place. Unsupported edits and
+    native header changes trigger a cold start. Failed runs are not retried;
+    the next invocation starts a fresh worker.
   - `./run-smoke-dev status` checks without starting; `stop` releases memory;
     `restart` forces a cold run. Use `restart` after changing external libraries
     or if you suspect stale state. See `target/smoke-dev/runner.log` for runner

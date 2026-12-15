@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One headless scenario per request, sharing a checkout-local Jank worker."""
+"""Run smoke (default), unit or all tests in a shared checkout-local Jank worker."""
 import argparse
 import fcntl
 import hashlib
@@ -20,20 +20,42 @@ SOCKET = str(STATE / 'runner.sock')
 IDLE = 15 * 60
 PROMPT = b'Enter: repeat | v: reload view | t: reload tests | q: quit\n'
 PASS = re.compile(rb'^assertions: [1-9][0-9]* passed / 0 failed$', re.M)
+UNIT_PASS = re.compile(rb'^tests: [1-9][0-9]* assertions: [1-9][0-9]* passed / 0 failed$', re.M)
+# Reload providers before consumers. Keep external macro providers, native
+# headers and the worker itself cold. app's wrap macro is only used internally.
+RELOAD = ('domain', 'jsonx', 'clockify', 'kimai', 'config', 'log', 'view_model',
+          'app', 'cli', 'qt', 'gui_checks', 'qt_smoke_test')
+ACTIONS = ('run', 'unit', 'all', 'restart')
 
 
 def inputs():
-    """Only the two explicitly supported reload groups can keep a warm worker."""
+    """Fingerprint sources separately from the requested suite."""
     qt = Path(os.environ.get('CLJN_QT', '../cljn-qt')).resolve() / 'src'
-    groups = {'v': hashlib.sha256(), 't': hashlib.sha256(), 'cold': hashlib.sha256()}
+    cold = hashlib.sha256()
+    hot = {}
     files = [Path(p) for p in ('build.sh', 'tools/jank-env.sh', 'run-smoke-dev', 'devenv.nix')]
     for root in (Path('src'), Path('test'), qt):
         files.extend(p for p in root.rglob('*') if p.is_file())
     for path in sorted(files):
-        key = {'src/jktt/qt.jank': 'v', 'test/jktt/gui_checks.jank': 't',
-               'test/jktt/qt_smoke_test.jank': 't'}.get(str(path), 'cold')
-        groups[key].update(os.fsencode(path) + b'\0' + hashlib.sha256(path.read_bytes()).digest())
-    return {k: v.hexdigest() for k, v in groups.items()}
+        data = path.read_bytes()
+        cold.update(os.fsencode(path) + b'\0')
+        unit = path.match('test/jktt/*_test.jank') and not path.stem.startswith('qt_')
+        supported = (path.parent in (Path('src/jktt'), Path('test/jktt'))
+                     and path.suffix == '.jank' and path.stem in RELOAD)
+        if unit or supported:
+            hot[path.stem] = hashlib.sha256(data).hexdigest()
+            # :reload doesn't remove old vars, including deleted deftests.
+            data = b'\n'.join(re.findall(rb'^\((?:ns|def\S*)\s+(?:\^:\S+\s+)*\S+', data, re.M))
+        cold.update(hashlib.sha256(data).digest())
+    return {'cold': cold.hexdigest(), 'hot': hot}
+
+
+def reloads(previous, current):
+    changed = {k for k, digest in current.items() if previous.get(k) != digest}
+    if 'gui_checks' in changed:
+        changed.add('qt_smoke_test')
+    ordered = [k for k in RELOAD if k in changed] + sorted(changed.difference(RELOAD))
+    return ['jktt.' + name.replace('_', '-') for name in ordered]
 
 
 def environment():
@@ -41,6 +63,7 @@ def environment():
     # if build tools or the wrapper changed, not just its Jank subprocess.
     values = [os.getenv(k) for k in ('JANK', 'JANK_EXTRA_FLAGS', 'JKTT_NIX_ENV', 'CLJN_QT', 'PKG_CONFIG_PATH')]
     values.append(shutil.which(os.getenv('JANK', 'jank')))
+    values.append(hashlib.sha256(Path('test/echo_server.py').read_bytes()).hexdigest())
     return hashlib.sha256(json.dumps(values).encode() + Path(__file__).read_bytes()).hexdigest()
 
 
@@ -68,7 +91,7 @@ def stop(worker):
             worker.wait()
 
 
-def scenario(worker, command):
+def scenario(worker, command, suite):
     # The interactive runner runs once on startup, then accepts one line per run.
     if command is not None:
         worker.stdin.write(command.encode() + b'\n')
@@ -82,11 +105,13 @@ def scenario(worker, command):
         if not chunk:
             return False, bytes(output) + b'\nSmoke worker exited before completing the scenario.\n'
         output.extend(chunk)
-    return bool(PASS.search(output)), bytes(output[:-len(PROMPT)])
+    ok = ((suite == 'unit' or PASS.search(output)) and
+          (suite == 'run' or UNIT_PASS.search(output)))
+    return bool(ok), bytes(output[:-len(PROMPT)])
 
 
 def serve(listener):
-    worker = previous = None
+    worker = previous = echo = None
     expires = time.monotonic() + IDLE
     try:
         while True:
@@ -97,7 +122,7 @@ def serve(listener):
             with conn:
                 conn.settimeout(10)
                 try:
-                    request = json.loads(conn.makefile('rb').readline(4096))
+                    request = json.loads(conn.makefile('rb').readline(65536))
                     if request == 'stop':
                         listener.close()
                         stop(worker)
@@ -107,17 +132,28 @@ def serve(listener):
                         pid = worker.pid if worker and worker.poll() is None else None
                         conn.sendall(f'0running (worker {pid})\n'.encode() if pid else b'0worker stopped\n')
                         continue
+                    suite = request['suite']
+                    start = time.monotonic()
+                    if echo is None or echo.poll() is not None:
+                        stop(worker)
+                        echo = subprocess.Popen([sys.executable, 'test/echo_server.py'], stdout=subprocess.PIPE)
+                        if not select.select([echo.stdout], [], [], 5)[0]:
+                            echo.kill()
+                            echo.wait()
+                            raise TimeoutError('HTTP echo server startup timed out')
+                        port = int(echo.stdout.readline())
+                        os.environ['JKTT_TEST_SERVER'] = f'http://127.0.0.1:{port}'
                     if not reusable(worker) or previous['cold'] != request['cold']:
                         stop(worker)
-                        worker = subprocess.Popen(['./build.sh', 'smoke-dev'], stdin=subprocess.PIPE,
+                        worker = subprocess.Popen(['./build.sh', 'smoke-dev', suite], stdin=subprocess.PIPE,
                                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                        command = None
+                        command, label = None, 'cold start'
                     else:
-                        command = ''.join(k for k in 'vt' if previous[k] != request[k])
+                        libs = reloads(previous['hot'], request['hot'])
+                        command = ' '.join([suite, *libs])
+                        label = 'reload ' + ' '.join(libs) if libs else 'warm'
                     previous = request
-                    label = 'cold start' if command is None else ('reload ' + command if command else 'warm')
-                    start = time.monotonic()
-                    ok, output = scenario(worker, command)
+                    ok, output = scenario(worker, command, suite)
                     if not ok:
                         stop(worker)
                     footer = f'smoke-dev: {label}, {time.monotonic() - start:.1f}s\n'.encode()
@@ -129,6 +165,9 @@ def serve(listener):
     finally:
         listener.close()
         stop(worker)
+        if echo:
+            echo.terminate()
+            echo.wait()
 
 
 def connect():
@@ -158,10 +197,12 @@ def main(action):
     # Serialize startup, reloads and shutdown, including across simultaneous clients.
     with (STATE / 'lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        request = inputs() if action in ('run', 'restart') else action
+        request = action
+        if action in ACTIONS:
+            request = dict(inputs(), suite='run' if action == 'restart' else action)
         client = connect()
         stamp = STATE / 'environment'
-        changed = action == 'run' and (not stamp.exists() or stamp.read_text() != environment())
+        changed = action in ACTIONS and (not stamp.exists() or stamp.read_text() != environment())
         if client and (action in ('stop', 'restart') or changed):
             with client:
                 client.sendall(b'"stop"\n')
@@ -180,8 +221,8 @@ def main(action):
                 raise RuntimeError('runner disconnected; see target/smoke-dev/runner.log')
             while chunk := client.recv(65536):
                 sys.stdout.buffer.write(chunk)
-            if result == b'0' and action != 'status' and inputs() != request:
-                raise RuntimeError('sources changed during smoke run; run again')
+            if result == b'0' and action in ACTIONS and dict(inputs(), suite=request['suite']) != request:
+                raise RuntimeError('sources changed during test run; run again')
             return 0 if result == b'0' else 1
 
 
@@ -192,7 +233,7 @@ if __name__ == '__main__':
         serve(socket.socket(fileno=int(sys.argv[2])))
     else:
         parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument('action', nargs='?', default='run', choices=['run', 'status', 'stop', 'restart'])
+        parser.add_argument('action', nargs='?', default='run', choices=[*ACTIONS, 'status', 'stop'])
         try:
             sys.exit(main(parser.parse_args().action))
         except (OSError, RuntimeError) as error:

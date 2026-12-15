@@ -1,20 +1,40 @@
 (ns jktt.smoke-dev
-  "Keep Qt on the main thread and reuse the JIT between headless scenarios."
-  (:require [jktt.qt-smoke-test :as smoke])
+  "Keep Qt on the main thread and load each suite only on first use."
+  (:require [clojure.string :as str])
   (:include "cstdio" "cstdlib"))
 
-(defn -main [& _]
-  ;; The first run JIT-compiles each handler as it is exercised.
-  (loop [command \newline passed? false]
-    (let [passed? (case command
-                    \newline (time (smoke/run-suite! 180000))
-                    \v (do (require 'jktt.qt :reload) passed?)
-                    \t (do (require 'jktt.gui-checks :reload) (require 'jktt.qt-smoke-test :reload) passed?)
-                    passed?)]
-      (when (= command \newline)
-        (println "Enter: repeat | v: reload view | t: reload tests | q: quit")
-        (cpp/fflush cpp/stdout))
-      (let [input (long (cpp/getchar))]
-        (if (or (neg? input) (= (char input) \q))
+(defn- read-command []
+  ;; clojure.core/read-line isn't implemented in Jank yet.
+  (loop [line ""]
+    (let [c (long (cpp/getchar))]
+      (cond (neg? c) "q"
+            (= (char c) \newline) line
+            :else (recur (str line (char c)))))))
+
+(defn- run-command! [command]
+  (let [[suite & reloads] (str/split command #" ")]
+    (doseq [lib (map symbol reloads)]
+      (when (find-ns lib) (require lib :reload)))
+    (when (#{"v" "vt" "tv"} suite) (require 'jktt.qt :reload))
+    (when (#{"t" "vt" "tv"} suite)
+      (require 'jktt.gui-checks :reload)
+      (require 'jktt.qt-smoke-test :reload))
+    (let [unit-ok? (if (#{"unit" "all"} suite)
+                     (do (require 'jktt.test-runner)
+                         ((ns-resolve 'jktt.test-runner 'run-suite!) nil))
+                     true)
+          smoke-ok? (if (= "unit" suite)
+                      true
+                      (do (require 'jktt.qt-smoke-test)
+                          ((ns-resolve 'jktt.qt-smoke-test 'run-suite!) 180000)))]
+      (and unit-ok? smoke-ok?))))
+
+(defn -main [& [initial]]
+  (loop [command (or initial "")]
+    (let [passed? (time (run-command! command))]
+      (println "Enter: repeat | v: reload view | t: reload tests | q: quit")
+      (cpp/fflush cpp/stdout)
+      (let [next-command (read-command)]
+        (if (= next-command "q")
           (cpp/_exit (if passed? 0 1))
-          (recur (char input) passed?))))))
+          (recur next-command))))))

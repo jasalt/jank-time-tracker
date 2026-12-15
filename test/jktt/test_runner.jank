@@ -7,7 +7,7 @@
 (def namespaces
   '[jktt.chrono-test jktt.domain-test jktt.config-test jktt.http-test jktt.adapter-test jktt.app-test jktt.cli-test jktt.view-model-test jktt.log-test])
 
-(defn -main [& selected]
+(defn run-suite! [selected]
   (let [namespaces (if (seq selected) (mapv symbol selected) namespaces)
         ;; A namespace that fails to load registers no tests; count it.
         load-errors (count (for [ns namespaces
@@ -22,4 +22,7 @@
     (println "----")
     (println "tests:" (:test results 0)
              "assertions:" (:pass results 0) "passed /" failed "failed")
-    (when (pos? failed) (cpp/exit 1))))
+    (zero? failed)))
+
+(defn -main [& selected]
+  (when-not (run-suite! selected) (cpp/exit 1)))

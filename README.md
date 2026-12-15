@@ -34,7 +34,8 @@ and use the same configuration.
 | `./build.sh cli` / `./build.sh qt` | only one of them |
 | `./run-tests` | unit, contract and CLI tests under the JIT; no network or display |
 | `./run-smoke` | drives the real window over a fake backend, headless |
-| `./run-smoke-dev` | run a headless scenario and keep the JIT warm for subsequent calls |
+| `./run-tests --warm` | run all unit tests in the shared development worker |
+| `./run-smoke-dev` | run the offscreen GUI scenario in that worker; add `all` for both suites |
 | `scripts/kimai-cli-e2e.sh OUT` | KIMAI-TESTING.md's K01–K11 through the CLI |
 | `scripts/kimai-gui-e2e.sh OUT` | the interactive scenarios through the window |
 
@@ -114,13 +115,32 @@ brepl -e "(require 'jktt.gui-checks) (jktt.gui-checks/check-tracker-layout!)"
 This returns `:ok?` and measurements at the **current** width without touching
 fixture data, resizing the window or clicking controls.
 
-For repeated full scenarios use `./run-smoke-dev` (Python 3 on Linux). It starts
-an offscreen process on demand, runs the suite once and exits with the result.
-Allow a couple of minutes for the cold JIT. Calls serialize via a checkout-local
-lock and Unix socket in `target/smoke-dev/`. The worker reloads changed view and
-test namespaces, restarts for other source changes and exits after 15 idle minutes.
-Use `./run-smoke-dev status`, `stop` or `restart` (force a cold run). This is a
-development shortcut, not a substitute for the pre-commit AOT check.
+### Fast test iterations
+
+```sh
+./run-tests --warm      # all unit tests (same as ./run-smoke-dev unit)
+./run-smoke-dev         # GUI scenario only, with fresh fake data
+./run-smoke-dev all     # unit tests, then GUI; both must pass
+./run-smoke-dev status  # check the worker PID without starting it
+./run-smoke-dev stop    # release memory or force the next request to start clean
+```
+
+These commands share one checkout-local Jank worker (Python 3 on Linux, same
+build dependencies as the GUI). No terminal session or visible app is needed.
+The worker loads each suite on first use, so a unit-only run doesn't initialize
+Qt. Allow about 45 seconds for the first unit run and a couple of minutes for
+the first GUI scenario. The HTTP transport tests use a local echo server.
+Requests serialize via a lock and Unix socket in `target/smoke-dev/`.
+
+The footer reports `warm`, `reload` with the changed namespaces, or `cold start`.
+Edits to existing unit tests and selected application functions (including
+`domain`, `view-model` and `qt`) reload in place. Changes to top-level names,
+native headers or other unsupported sources start a fresh worker. The worker
+also recycles after failure, after 15 idle minutes or at 4 GiB RSS. Use
+`./run-smoke-dev restart` for a cold GUI run. Reloads can retain state; use
+`./run-tests` for a clean pre-commit check or `./run-tests jktt.domain-test`
+for selected namespaces. This is a development shortcut, not a substitute for
+the pre-commit AOT check.
 
 For manual control instead, `./build.sh smoke-dev` runs a separate interactive
 worker. At its prompt, type a command followed by Enter:
@@ -220,7 +240,7 @@ PID User     Command                         Swap      USS      PSS      RSS
 
 ## Testing
 
-- `./run-tests`: 55 tests, 217 assertions. Time, config, JSON transport
+- `./run-tests`: time, config, JSON transport
   (against a local python3 server), Clockify and Kimai contracts (against an
   in-memory transport), use cases and CLI (against an in-memory provider), and
   the view model.

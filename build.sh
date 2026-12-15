@@ -40,7 +40,7 @@ if [[ $what == smoke-dev ]]; then
   mkdir -p target/screenshots
   export QT_QPA_PLATFORM=offscreen
   exec "$JANK" "${qt_flags[@]}" "${curl_flags[@]}" -I src -I "$CLJN_QT/src" \
-    --module-path "$CLJN_QT/src:src:test" run-main jktt.smoke-dev
+    --module-path "$CLJN_QT/src:src:test" run-main jktt.smoke-dev -- "${@:2}"
 fi
 
 if [[ $what == gui-dev ]]; then
