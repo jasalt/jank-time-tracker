@@ -199,10 +199,11 @@
                     :cell [3 0]
                     :enabled (:inputs-enabled c) :on {"clicked(bool)" #(t/set-billable! ctx %)}}]]]
      [:QWidget {:layout :hbox} [:QLabel {:text "Recent entries" :stretch 1}]
-      [:QLabel {:id :today :object-name "today"}]
       (button "refresh" "Refresh" (:refresh-enabled c) #(t/load! ctx))]
      [:QScrollArea {:id :scroll :widget-resizable true :stretch 1}]
-     [:QLabel {:object-name "status" :text status :word-wrap true}]]))
+     [:QWidget {:layout [:hbox {:margins [9 10 9 0]}]}
+      [:QLabel {:object-name "status" :text status :word-wrap true :stretch 1}]
+      [:QLabel {:id :today :object-name "today"}]]]))
 
 (defn- inline-field [{:keys [state owner] :as ctx} zone entry enabled field]
   (let [description? (= field :description)
