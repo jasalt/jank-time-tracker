@@ -109,11 +109,19 @@
               (fn [] (not (a/exists? "context-a"))))
         (fn [] (let [win (:owner @tracker/current)]
                  (check "window narrows below 500px" true (< (:width (qt/get win :size)) 500))
+                 (let [project (qt/get (qt/find win "tracker-project-group") :geometry)
+                       task (qt/get (qt/find win "tracker-task-group") :geometry)]
+                   (check "project and task wrap without overlapping" true
+                          (>= (:y task) (+ (:y project) (:height project)))))
                  (check "title and duration remain" ["early" "01:00:00"] [(a/text "title-a") (a/text "duration-a")])
                  (a/screenshot! "target/screenshots/narrow.png")
                  (qt/set! win :size {:width 850 :height 720})))
         (wait "project and client info returns" (fn [] (a/exists? "context-a")))
-        (fn [] (check "times visible again" true (qt/get (qt/find (:owner @tracker/current) "times-a") :visible)))
+        (fn [] (let [win (:owner @tracker/current)
+                     project (qt/get (qt/find win "tracker-project-group") :geometry)
+                     task (qt/get (qt/find win "tracker-task-group") :geometry)]
+                 (check "times visible again" true (qt/get (qt/find win "times-a") :visible))
+                 (check "project and task return to one row" (:y project) (:y task))))
 
         ;; No queued result can be delivered until this GUI turn ends.
         (fn [] (a/choose! "project" 1) (a/choose! "project" 2) (a/choose! "project" 0))
