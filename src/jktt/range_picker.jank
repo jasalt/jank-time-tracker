@@ -80,8 +80,15 @@
   [owner selection today changed!]
   (let [button (qt/make :QPushButton {:object-name "range" :accessible-name "Date range"
                                       :minimum-width 210
-                                      :style-sheet "QPushButton { text-align: left; padding: 5px 10px; }"})
-        popup (qt/make :QWidget {:object-name "range-popup" :layout :vbox})
+                                      :style-sheet "QPushButton#range {
+                                        text-align: left; padding: 5px 10px;
+                                        background: palette(base); border: 1px solid palette(mid);
+                                        border-bottom: 2px solid palette(mid); border-radius: 4px;
+                                      }
+                                      QPushButton#range:hover, QPushButton#range:pressed { background: palette(alternate-base); }
+                                      QPushButton#range:focus { border-color: palette(highlight); }"})
+        popup (qt/make :QFrame {:object-name "range-popup" :layout :vbox
+                               :style-sheet "QFrame#range-popup { background: palette(window); border: 1px solid palette(mid); }"})
         view (atom {:month [1970 1]})
         sync! (fn []
                 (let [r (vm/resolve-range @selection (today))]
