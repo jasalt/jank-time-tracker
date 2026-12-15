@@ -151,6 +151,10 @@
                  (let [project (qt/get (qt/find win "tracker-project-group") :geometry)
                        task (qt/get (qt/find win "tracker-task-group") :geometry)
                        width (:width (qt/get (qt/find win "tracker-selectors") :size))]
+                   (let [grid (qt/get (qt/find win "tracker-selector-grid") :geometry)]
+                     (check "wrapped selectors start at the left edge and use available space"
+                            [0 0 0 (min width 220) (min width 220)]
+                            [(:x grid) (:x project) (:x task) (:width project) (:width task)]))
                    (check "narrow description aligns with selectors" width
                           (:width (qt/get (qt/find win "tracker-description-row") :geometry)))
                    (if (= (:y project) (:y task))

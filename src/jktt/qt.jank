@@ -116,7 +116,9 @@
        ;; Keep the grid shrinkable even while both groups occupy one row.
        ;; One breakpoint moves the task group and switches both labels together.
        [:QWidget {:id :selectors :object-name "tracker-selectors" :minimum-width 1 :maximum-width 446
-                  :layout [:grid {:margins 0 :spacing 6}] :cell [2 0]}
+                  :layout [:hbox {:margins 0 :spacing 0}] :cell [2 0]}
+        [:QWidget {:object-name "tracker-selector-grid" :minimum-width 1 :stretch 1
+                   :maximum-width (if compact-selectors? 220 446) :layout [:grid {:margins 0 :spacing 6}]}
         [:QWidget {:object-name "tracker-project-group" :cell [0 0] :maximum-width 220 :layout [:grid {:margins 0 :spacing 4}]}
          [:QPushButton {:id :project-icon :object-name "tracker-project-icon" :flat true :cell [0 0]
                         :maximum-width 16 :maximum-height 16 :accessible-name "Project"}]
@@ -148,6 +150,7 @@
                          :tool-tip (if (seq project-id) "Add task" "Select a project to add a task")
                          :on {:clicked #(task-dialog/open! (:owner ctx) (or (:name project) project-id)
                                                            (fn [name done] (t/create-task! ctx project-id name done)))}}]]]]
+        [:QWidget {}]]
        [:QCheckBox {:object-name "billable" :text "Billable" :checked (boolean (:billable form))
                     :cell [3 0]
                     :enabled (:inputs-enabled c) :on {"clicked(bool)" #(t/set-billable! ctx %)}}]
