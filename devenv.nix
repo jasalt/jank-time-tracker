@@ -10,7 +10,8 @@ in
     qt.qtwayland
     pkgs.curl
     pkgs.pkg-config
-    pkgs.python3
+    pkgs.babashka
+    pkgs.util-linux
     pkgs.jq
   ];
 

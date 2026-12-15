@@ -19,10 +19,11 @@ and use the same configuration.
 - Either **[devenv](https://devenv.sh)** (recommended) or a manual setup.
   - devenv: a [ClojureNative](https://github.com/clojurenative/clojurenative)
     (formerly jank) checkout next to this one (`../clojurenative`). Run `devenv shell` (or `devenv shell -- ./build.sh`): it
-    provides jank, Qt 6, libcurl and python3 from one pinned nixpkgs, so
+    provides jank, Qt 6, libcurl and Babashka from one pinned nixpkgs, so
     nothing else is installed or patched. The first run builds jank.
   - Manual: jank with working AOT (`jank check-health`), libcurl and Qt 6
-    Widgets development files, python3, and patchelf for a Nix-built jank
+    Widgets development files, Babashka (`bb`, tested with 1.13.220 and 1.13.231),
+    `setsid` (util-linux) for the warm worker, and patchelf for a Nix-built jank
     (Fedora: `sudo dnf install libcurl-devel qt6-qtbase-devel patchelf`).
 - For the Kimai tests also jq and podman.
 
@@ -125,12 +126,15 @@ fixture data, resizing the window or clicking controls.
 ./run-smoke-dev stop    # release memory or force the next request to start clean
 ```
 
-These commands share one checkout-local Jank worker (Python 3 on Linux, same
+These commands share one checkout-local Jank worker (Babashka on Linux, same
 build dependencies as the GUI). No terminal session or visible app is needed.
 The worker loads each suite on first use, so a unit-only run doesn't initialize
 Qt. Allow about 45 seconds for the first unit run and a couple of minutes for
 the first GUI scenario. The HTTP transport tests use a local echo server.
 Requests serialize via a lock and Unix socket in `target/smoke-dev/`.
+The Babashka supervisor hosts the HTTP fixture in-process. Run
+`bb test/smoke_dev_test.bb` to check the supervisor and HTTP response framing
+without compiling Jank or launching Qt.
 
 The footer reports `warm`, `reload` with the changed namespaces, or `cold start`.
 Edits to existing unit tests and selected application functions (including
@@ -241,7 +245,7 @@ PID User     Command                         Swap      USS      PSS      RSS
 ## Testing
 
 - `./run-tests`: time, config, JSON transport
-  (against a local python3 server), Clockify and Kimai contracts (against an
+  (against a local Babashka HTTP Kit server), Clockify and Kimai contracts (against an
   in-memory transport), use cases and CLI (against an in-memory provider), and
   the view model.
 - `./run-smoke`: assertions through the real window over the in-memory

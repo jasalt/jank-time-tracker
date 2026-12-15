@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the tests under jank's JIT. No network or display needed; the HTTP
-# transport test serves itself with python3.
+# transport test serves itself with Babashka.
 #   ./run-tests                       all namespaces
 #   ./run-tests jktt.http-test ...    selected namespaces
 #   ./run-tests --warm                all namespaces in the shared dev worker
@@ -17,7 +17,7 @@ fi
 source tools/jank-env.sh
 
 # A local HTTP server for the transport test.
-coproc server { exec python3 test/echo_server.py; }
+coproc server { exec bb test/echo_server.bb; }
 trap 'kill "$server_PID" 2>/dev/null' EXIT
 read -r port <&"${server[0]}"
 export JKTT_TEST_SERVER=http://127.0.0.1:$port

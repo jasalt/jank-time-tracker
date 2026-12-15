@@ -1,240 +1,208 @@
-#!/usr/bin/env python3
-"""Run smoke (default), unit or all tests in a shared checkout-local Jank worker."""
-import argparse
-import fcntl
-import hashlib
-import json
-import os
-from pathlib import Path
-import re
-import select
-import shutil
-import socket
-import subprocess
-import sys
-import time
+#!/usr/bin/env bb
+(ns smoke-dev
+  "One checkout-local Jank worker for unit tests and offscreen GUI scenarios."
+  (:require [babashka.fs :as fs]
+            [babashka.process :as p]
+            [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [org.httpkit.server :as http])
+  (:import [java.net StandardProtocolFamily UnixDomainSocketAddress ConnectException]
+           [java.nio.channels Channels ServerSocketChannel SocketChannel]
+           [java.security MessageDigest]
+           [java.util.concurrent TimeUnit]))
 
-ROOT = Path(__file__).resolve().parent
-STATE = Path('target/smoke-dev')
-SOCKET = str(STATE / 'runner.sock')
-IDLE = 15 * 60
-PROMPT = b'Enter: repeat | v: reload view | t: reload tests | q: quit\n'
-PASS = re.compile(rb'^assertions: [1-9][0-9]* passed / 0 failed$', re.M)
-UNIT_PASS = re.compile(rb'^tests: [1-9][0-9]* assertions: [1-9][0-9]* passed / 0 failed$', re.M)
-# Reload providers before consumers. Keep external macro providers, native
-# headers and the worker itself cold. app's wrap macro is only used internally.
-RELOAD = ('domain', 'jsonx', 'clockify', 'kimai', 'config', 'log', 'view_model',
-          'app', 'cli', 'qt', 'gui_checks', 'qt_smoke_test')
-ACTIONS = ('run', 'unit', 'all', 'restart')
+(def root (fs/parent (fs/canonicalize *file*)))
+(def state (fs/path root "target/smoke-dev"))
+;; The old Python supervisor used a different wire protocol and lock type.
+(def socket-path (fs/path state "runner-bb.sock"))
+(def address (UnixDomainSocketAddress/of socket-path))
+(def idle-ms (* 15 60 1000))
+(def run-ms 300000)
+(def prompt "Enter: repeat | v: reload view | t: reload tests | q: quit")
+(def script (fs/path root "run-smoke-dev"))
+(def echo-file (fs/path root "test/echo_server.bb"))
+(load-file (str echo-file))
 
+;; Reload providers before consumers. Other sources (including external macro
+;; providers), native headers, new/removed files and changed definitions go cold.
+(def reload-order ["domain" "jsonx" "clockify" "kimai" "config" "log" "view_model"
+                   "app" "cli" "qt" "gui_checks" "qt_smoke_test"])
 
-def inputs():
-    """Fingerprint sources separately from the requested suite."""
-    qt = Path(os.environ.get('CLJN_QT', '../cljn-qt')).resolve() / 'src'
-    cold = hashlib.sha256()
-    hot = {}
-    files = [Path(p) for p in ('build.sh', 'tools/jank-env.sh', 'run-smoke-dev', 'devenv.nix')]
-    for root in (Path('src'), Path('test'), qt):
-        files.extend(p for p in root.rglob('*') if p.is_file())
-    for path in sorted(files):
-        data = path.read_bytes()
-        cold.update(os.fsencode(path) + b'\0')
-        unit = path.match('test/jktt/*_test.jank') and not path.stem.startswith('qt_')
-        supported = (path.parent in (Path('src/jktt'), Path('test/jktt'))
-                     and path.suffix == '.jank' and path.stem in RELOAD)
-        if unit or supported:
-            hot[path.stem] = hashlib.sha256(data).hexdigest()
-            # :reload doesn't remove old vars, including deleted deftests.
-            data = b'\n'.join(re.findall(rb'^\((?:ns|def\S*)\s+(?:\^:\S+\s+)*\S+', data, re.M))
-        cold.update(hashlib.sha256(data).digest())
-    return {'cold': cold.hexdigest(), 'hot': hot}
+(defn sha [bytes]
+  (format "%064x" (java.math.BigInteger. 1 (.digest (MessageDigest/getInstance "SHA-256") bytes))))
 
+(defn fingerprint [data] (sha (.getBytes (pr-str data) "UTF-8")))
 
-def reloads(previous, current):
-    changed = {k for k, digest in current.items() if previous.get(k) != digest}
-    if 'gui_checks' in changed:
-        changed.add('qt_smoke_test')
-    ordered = [k for k in RELOAD if k in changed] + sorted(changed.difference(RELOAD))
-    return ['jktt.' + name.replace('_', '-') for name in ordered]
+(defn environment []
+  (fingerprint [(mapv #(System/getenv %) ["JANK" "JANK_EXTRA_FLAGS" "JKTT_NIX_ENV" "CLJN_QT" "PKG_CONFIG_PATH"])
+                (str (fs/which (or (System/getenv "JANK") "jank"))) (str (fs/which "bb"))
+                (sha (fs/read-all-bytes script)) (sha (fs/read-all-bytes echo-file))]))
 
+(defn inputs []
+  (let [qt (fs/path (.resolve root (or (System/getenv "CLJN_QT") "../cljn-qt")) "src")
+        files (concat (map #(fs/path root %) ["build.sh" "tools/jank-env.sh" "run-smoke-dev" "devenv.nix"])
+                      (mapcat #(filter fs/regular-file? (fs/glob % "**"))
+                              [(fs/path root "src") (fs/path root "test") qt]))
+        hot (atom {})
+        hashes (for [file (sort files)
+                     :let [path (str (fs/relativize root file))
+                           [_ stem] (re-matches #"(?:src|test)/jktt/(\w+)\.jank" path)
+                           data (fs/read-all-bytes file)]]
+                 [path (if (or (some #{stem} reload-order)
+                               (re-matches #"test/jktt/(?!qt_)\w+_test\.jank" path))
+                         (do (swap! hot assoc stem (sha data))
+                             ;; :reload leaves deleted vars (including deftests) behind.
+                             (re-seq #"(?m)^\((?:ns|def\S*)\s+(?:\^:\S+\s+)*\S+" (String. data "UTF-8")))
+                         (sha data))])]
+    {:cold (fingerprint (vec hashes)) :hot @hot}))
 
-def environment():
-    # The supervisor itself inherits its environment at launch. Replace it too
-    # if build tools or the wrapper changed, not just its Jank subprocess.
-    values = [os.getenv(k) for k in ('JANK', 'JANK_EXTRA_FLAGS', 'JKTT_NIX_ENV', 'CLJN_QT', 'PKG_CONFIG_PATH')]
-    values.append(shutil.which(os.getenv('JANK', 'jank')))
-    values.append(hashlib.sha256(Path('test/echo_server.py').read_bytes()).hexdigest())
-    return hashlib.sha256(json.dumps(values).encode() + Path(__file__).read_bytes()).hexdigest()
+(defn reloads [old current]
+  (let [changed (set (for [[k v] current :when (not= v (get old k))] k))
+        changed (cond-> changed (changed "gui_checks") (conj "qt_smoke_test"))]
+    (for [k (distinct (concat reload-order (sort changed))) :when (changed k)]
+      (str "jktt." (str/replace k "_" "-")))))
 
+(defn timed [ms label f]
+  (let [task (future (f))]
+    (try
+      (let [result (deref task ms ::timeout)]
+        (when (= ::timeout result) (throw (ex-info (str label " timed out") {})))
+        result)
+      (finally (future-cancel task)))))
 
-def reusable(worker):
-    if not worker or worker.poll() is not None:
-        return False
-    # Reloaded native code accumulates. Recycle before another run at 4 GiB RSS.
-    try:
-        pages = int(Path(f'/proc/{worker.pid}/statm').read_text().split()[1])
-        return pages * os.sysconf('SC_PAGE_SIZE') < 4 * 1024**3
-    except (OSError, IndexError, ValueError):
-        return False
+(defn reusable? [worker]
+  (when (and worker (p/alive? worker))
+    (try
+      (let [status (String. (fs/read-all-bytes (str "/proc/" (.pid (:proc worker)) "/status")))
+            rss (second (re-find #"VmRSS:\s+(\d+)" status))]
+        (and rss (< (parse-long rss) (* 4 1024 1024))))
+      (catch java.io.IOException _ false))))
 
+(defn stop! [worker]
+  (when worker
+    (let [proc (:proc worker)]
+      (try (.close (:in worker)) (catch java.io.IOException _))
+      (when-not (.waitFor proc 3 TimeUnit/SECONDS)
+        (.destroyForcibly proc)
+        (.waitFor proc))
+      (.close (:out worker)))))
 
-def stop(worker):
-    if worker and worker.poll() is None:
-        try:
-            worker.stdin.close()
-        except BrokenPipeError:
-            pass
-        try:
-            worker.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            worker.kill()
-            worker.wait()
+(defn scenario! [worker suite]
+  (let [out (StringBuilder.)]
+    (loop []
+      (let [line (.readLine (:reader worker))]
+        (cond
+          (nil? line) [1 (str out "Worker exited before completing the scenario.\n")]
+          (= line prompt)
+          (let [output (str out)
+                unit (re-find #"(?m)^tests: [1-9]\d* assertions: [1-9]\d* passed / 0 failed$" output)
+                smoke (re-find #"(?m)^assertions: [1-9]\d* passed / 0 failed$" output)]
+            [(if (case suite "unit" unit "run" smoke "all" (and unit smoke)) 0 1) output])
+          :else (do (.append out line) (.append out "\n") (recur)))))))
 
+(defn run-suite! [worker port {:keys [suite cold hot]}]
+  (let [start (System/nanoTime)
+        old @worker
+        reuse (and (reusable? old) (= cold (:cold old)))
+        libs (when reuse (reloads (:hot old) hot))
+        label (cond (not reuse) "cold start" (seq libs) (str "reload " (str/join " " libs)) :else "warm")]
+    (if reuse
+      (let [in (:in old)]
+        (.write in (.getBytes (str (str/join " " (cons suite libs)) "\n")))
+        (.flush in))
+      (do (stop! old)
+          (let [proc (p/process {:dir (str root) :err :out :shutdown p/destroy-tree
+                                 :extra-env {"JKTT_TEST_SERVER" (str "http://127.0.0.1:" port)}}
+                                "./build.sh" "smoke-dev" suite)]
+            (reset! worker (assoc proc :reader (io/reader (:out proc)))))))
+    (swap! worker assoc :hot hot :cold cold)
+    (let [[code output] (timed run-ms "test worker" #(scenario! @worker suite))]
+      (when (pos? code) (stop! @worker) (reset! worker nil))
+      [code (str output (format "smoke-dev: %s, %.1fs\n" label (/ (- (System/nanoTime) start) 1e9)))])))
 
-def scenario(worker, command, suite):
-    # The interactive runner runs once on startup, then accepts one line per run.
-    if command is not None:
-        worker.stdin.write(command.encode() + b'\n')
-        worker.stdin.flush()
-    deadline = time.monotonic() + 300
-    output = bytearray()
-    while not output.endswith(PROMPT):
-        if not select.select([worker.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
-            raise TimeoutError('smoke worker timed out')
-        chunk = os.read(worker.stdout.fileno(), 65536)
-        if not chunk:
-            return False, bytes(output) + b'\nSmoke worker exited before completing the scenario.\n'
-        output.extend(chunk)
-    ok = ((suite == 'unit' or PASS.search(output)) and
-          (suite == 'run' or UNIT_PASS.search(output)))
-    return bool(ok), bytes(output[:-len(PROMPT)])
+(defn receive [channel]
+  (edn/read-string (.readLine (io/reader (Channels/newInputStream channel)))))
 
+(defn send! [channel value]
+  (.write (Channels/newOutputStream channel) (.getBytes (str (pr-str value) "\n") "UTF-8")))
 
-def serve(listener):
-    worker = previous = echo = None
-    expires = time.monotonic() + IDLE
-    try:
-        while True:
-            remaining = expires - time.monotonic()
-            if remaining <= 0 or not select.select([listener], [], [], remaining)[0]:
-                return
-            conn, _ = listener.accept()
-            with conn:
-                conn.settimeout(10)
-                try:
-                    request = json.loads(conn.makefile('rb').readline(65536))
-                    if request == 'stop':
-                        listener.close()
-                        stop(worker)
-                        conn.sendall(b'0')
-                        return
-                    if request == 'status':
-                        pid = worker.pid if worker and worker.poll() is None else None
-                        conn.sendall(f'0running (worker {pid})\n'.encode() if pid else b'0worker stopped\n')
-                        continue
-                    suite = request['suite']
-                    start = time.monotonic()
-                    if echo is None or echo.poll() is not None:
-                        stop(worker)
-                        echo = subprocess.Popen([sys.executable, 'test/echo_server.py'], stdout=subprocess.PIPE)
-                        if not select.select([echo.stdout], [], [], 5)[0]:
-                            echo.kill()
-                            echo.wait()
-                            raise TimeoutError('HTTP echo server startup timed out')
-                        port = int(echo.stdout.readline())
-                        os.environ['JKTT_TEST_SERVER'] = f'http://127.0.0.1:{port}'
-                    if not reusable(worker) or previous['cold'] != request['cold']:
-                        stop(worker)
-                        worker = subprocess.Popen(['./build.sh', 'smoke-dev', suite], stdin=subprocess.PIPE,
-                                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                        command, label = None, 'cold start'
-                    else:
-                        libs = reloads(previous['hot'], request['hot'])
-                        command = ' '.join([suite, *libs])
-                        label = 'reload ' + ' '.join(libs) if libs else 'warm'
-                    previous = request
-                    ok, output = scenario(worker, command, suite)
-                    if not ok:
-                        stop(worker)
-                    footer = f'smoke-dev: {label}, {time.monotonic() - start:.1f}s\n'.encode()
-                    expires = time.monotonic() + IDLE
-                    conn.sendall((b'0' if ok else b'1') + output + footer)
-                except (OSError, ValueError, KeyError) as error:
-                    stop(worker)
-                    conn.sendall(f'1smoke-dev: {error}\n'.encode())
-    finally:
-        listener.close()
-        stop(worker)
-        if echo:
-            echo.terminate()
-            echo.wait()
+(defn handle! [conn worker port]
+  (try
+    (let [request (timed 10000 "request" #(receive conn))]
+      (send! conn
+             (case request
+               "stop" (do (stop! @worker) (reset! worker nil) [0 ""])
+               "status" [0 (if (and @worker (p/alive? @worker))
+                             (str "running (worker " (.pid (:proc @worker)) ")\n") "worker stopped\n")]
+               (run-suite! worker port request)))
+      (not= request "stop"))
+    (catch Exception e
+      (stop! @worker) (reset! worker nil)
+      (try (send! conn [1 (str "smoke-dev: " (ex-message e) "\n")]) (catch Exception _))
+      true)))
 
+(defn serve! []
+  (let [worker (atom nil)
+        echo (echo-server/start!)]
+    (try
+      (with-open [server (ServerSocketChannel/open StandardProtocolFamily/UNIX)]
+        (.bind server address)
+        (loop []
+          (when-let [conn (deref (future (.accept server)) idle-ms nil)]
+            (when (with-open [c conn] (handle! c worker (http/server-port echo)))
+              (recur)))))
+      (finally (stop! @worker) (http/server-stop! echo)))))
 
-def connect():
-    client = socket.socket(socket.AF_UNIX)
-    client.settimeout(320)
-    try:
-        client.connect(SOCKET)
-    except (FileNotFoundError, ConnectionRefusedError):
-        client.close()
-        return None
-    return client
+(defn connect []
+  (when (fs/exists? socket-path)
+    (try (SocketChannel/open address) (catch ConnectException _ nil))))
 
+(defn start! []
+  (fs/delete-if-exists socket-path)
+  (let [proc (p/process {:dir (str root) :in (io/file "/dev/null") :out (io/file (str state "/runner.log")) :err :out}
+                        "setsid" "bb" (str script) "--serve")]
+    (loop [tries 200]
+      (or (connect)
+          (if (and (pos? tries) (p/alive? proc))
+            (do (Thread/sleep 25) (recur (dec tries)))
+            (do (p/destroy proc) (throw (ex-info "startup failed; see target/smoke-dev/runner.log" {}))))))))
 
-def start():
-    Path(SOCKET).unlink(missing_ok=True)
-    with socket.socket(socket.AF_UNIX) as listener, (STATE / 'runner.log').open('w') as log:
-        listener.bind(SOCKET)
-        listener.listen()
-        fd = listener.fileno()
-        subprocess.Popen([sys.executable, __file__, '--serve', str(fd)], pass_fds=(fd,),
-                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                         start_new_session=True)
-        return connect()
+(defn request! [conn request]
+  (with-open [c conn]
+    (send! c request)
+    (or (timed 320000 "runner" #(receive c))
+        (throw (ex-info "runner disconnected; see target/smoke-dev/runner.log" {})))))
 
+(defn client! [action]
+  (fs/create-dirs state {:posix-file-permissions "rwx------"})
+  (with-open [file (java.io.RandomAccessFile. (str state "/lock") "rw")
+              lock (.lock (.getChannel file))]
+    (let [stamp (str state "/environment")
+          env (environment)
+          conn (connect)
+          run? (not (#{"stop" "status"} action))
+          cold? (or (= action "restart") (not (and (fs/exists? stamp) (= env (slurp stamp)))))
+          conn (if (and conn run? cold?) (do (request! conn "stop") nil) conn)]
+      (if-not run?
+        (if conn (request! conn action) [0 "stopped\n"])
+        (let [sources (inputs)
+              conn (or conn (let [c (start!)] (spit stamp env) c))
+              [code :as result] (request! conn (assoc sources :suite (if (= action "restart") "run" action)))]
+          (when (and (zero? code) (not= sources (inputs)))
+            (throw (ex-info "sources changed during test run; run again" {})))
+          result)))))
 
-def main(action):
-    # Serialize startup, reloads and shutdown, including across simultaneous clients.
-    with (STATE / 'lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        request = action
-        if action in ACTIONS:
-            request = dict(inputs(), suite='run' if action == 'restart' else action)
-        client = connect()
-        stamp = STATE / 'environment'
-        changed = action in ACTIONS and (not stamp.exists() or stamp.read_text() != environment())
-        if client and (action in ('stop', 'restart') or changed):
-            with client:
-                client.sendall(b'"stop"\n')
-                client.recv(1)
-            client = None
-        if not client and action in ('stop', 'status'):
-            print('stopped')
-            return 0
-        if not client:
-            client = start()
-            stamp.write_text(environment())
-        with client:
-            client.sendall(json.dumps(request).encode() + b'\n')
-            result = client.recv(1)
-            if not result:
-                raise RuntimeError('runner disconnected; see target/smoke-dev/runner.log')
-            while chunk := client.recv(65536):
-                sys.stdout.buffer.write(chunk)
-            if result == b'0' and action in ACTIONS and dict(inputs(), suite=request['suite']) != request:
-                raise RuntimeError('sources changed during test run; run again')
-            return 0 if result == b'0' else 1
-
-
-if __name__ == '__main__':
-    os.chdir(ROOT)
-    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if sys.argv[1:2] == ['--serve']:
-        serve(socket.socket(fileno=int(sys.argv[2])))
-    else:
-        parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument('action', nargs='?', default='run', choices=[*ACTIONS, 'status', 'stop'])
-        try:
-            sys.exit(main(parser.parse_args().action))
-        except (OSError, RuntimeError) as error:
-            sys.exit(f'smoke-dev: {error}')
+(let [[action & extra] *command-line-args*
+      action (or action "run")]
+  (cond
+    (= action "--serve") (serve!)
+    (or extra (not (#{"unit" "run" "all" "status" "stop" "restart"} action)))
+    (do (println "Usage: ./run-smoke-dev [run|unit|all|status|stop|restart]")
+        (System/exit (if (#{"-h" "--help"} action) 0 2)))
+    :else
+    (try (let [[code output] (client! action)]
+           (print output) (flush) (System/exit code))
+         (catch Exception e
+           (binding [*out* *err*] (println "smoke-dev:" (ex-message e)))
+           (System/exit 1)))))

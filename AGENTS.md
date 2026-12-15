@@ -73,15 +73,17 @@ report what you verified there and what you didn't.
     Don't stop it after each edit.
   - Check the footer for warm reuse, reloaded namespaces or a cold start.
     Existing unit tests, GUI checks/scenario and selected application namespaces
-    (see `RELOAD` in `run-smoke-dev`) reload in place. Unsupported edits and
+    (see `reload-order` in `run-smoke-dev`) reload in place. Unsupported edits and
     native header changes trigger a cold start. Failed runs are not retried;
     the next invocation starts a fresh worker.
   - `./run-smoke-dev status` checks without starting; `stop` releases memory;
     `restart` forces a cold run. Use `restart` after changing external libraries
     or if you suspect stale state. See `target/smoke-dev/runner.log` for runner
     failures. Never point the smoke scenario at the visible app's nREPL.
-  - After changes to the runner itself, also run `python3 test/smoke_dev_test.py`
-    for the isolated lifecycle tests (no Qt or JIT startup).
+  - After runner or echo fixture changes run `bb test/smoke_dev_test.bb` for
+    isolated lifecycle and HTTP framing tests (no Qt or JIT startup). Check
+    `devenv shell -- bb test/smoke_dev_test.bb` too if the pinned Babashka
+    version differs from the one on PATH.
 - `./run-tests`: unit tests, headless.
 - `./run-smoke`: GUI scenario on the fake backend. Two intentional `threw` lines
   are expected.
