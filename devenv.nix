@@ -12,7 +12,6 @@ in
     pkgs.pkg-config
     pkgs.babashka
     pkgs.util-linux
-    pkgs.jq
   ];
 
   env = {

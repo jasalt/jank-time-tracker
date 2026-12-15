@@ -25,7 +25,7 @@ and use the same configuration.
     Widgets development files, Babashka (`bb`, tested with 1.13.220 and 1.13.231),
     `setsid` (util-linux) for the warm worker, and patchelf for a Nix-built jank
     (Fedora: `sudo dnf install libcurl-devel qt6-qtbase-devel patchelf`).
-- For the Kimai tests also jq and podman.
+- Live Kimai tests require a disposable fixture (e.g. via Podman) and a token file.
 
 ## Build and run
 
@@ -37,11 +37,27 @@ and use the same configuration.
 | `./run-smoke` | drives the real window over a fake backend, headless |
 | `./run-tests --warm` | run all unit tests in the shared development worker |
 | `./run-smoke-dev` | run the offscreen GUI scenario in that worker; add `all` for both suites |
-| `scripts/kimai-cli-e2e.sh OUT` | KIMAI-TESTING.md's K01–K11 through the CLI |
+| `scripts/kimai-cli-e2e.sh OUT [PROJECT_ID ACTIVITY_ID]` | Kimai K01–K11 through the CLI |
 | `scripts/kimai-gui-e2e.sh OUT` | the interactive scenarios through the window |
 
 `JANK=/path/to/jank` picks the jank, `OPT=3` the optimization level. A build
-takes about a minute per binary.
+takes about a minute per binary. Keep `tools/jank-env.sh` for manual setups:
+the unpatched Nix Jank can load the HTTP tests but fail to resolve Qt symbols
+when using Fedora's Qt. In `devenv` the helper only collects pkg-config flags.
+
+### Kimai integration tests
+
+`bb test/kimai_test.bb` replays the archived CLI transcript and tests the GUI
+launcher with a stand-in. It needs no credentials or running server.
+
+For live runs, set `KIMAI_TOKEN_FILE` to a file containing the fixture token.
+`KIMAI_URL` defaults to `http://127.0.0.1:8001`. Use a dedicated test user with
+no active timer: the scenarios create, edit, stop and delete entries and leave
+a completed entry as evidence. Run `./build.sh cli` first for the CLI test (or
+set `JKTT` to the binary); project and activity IDs default to `1`. The GUI
+launcher builds its binaries and expects `E2E Project` and `E2E Activity` first.
+Both use a temporary configuration and write results to `OUT`. The CLI stops
+on the first failed check; inspect the redacted `cli-transcript.txt` before retrying.
 
 ## Usage
 
