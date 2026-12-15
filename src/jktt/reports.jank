@@ -73,23 +73,26 @@
         rows (ui/mount! nil #(list-view (:groups @report) expanded) {:watch [expanded]})
         {:keys [root ids]}
         (ui/build [:QWidget {:layout [:vbox {:margins 0 :spacing 1}]}
-                   [:QWidget {:object-name "report-toolbar" :layout [:hbox {:margins [12 6 12 6]}]
+                   [:QWidget {:object-name "report-toolbar" :layout [:vbox {:margins [12 6 12 6] :spacing 4}]
                               :style-sheet "QWidget#report-toolbar { background-color: palette(alternate-base); }"}
+                    [:QWidget {:layout [:hbox {:margins 0}]}
                     [:QLabel {:text "Group by:"}]
                     [:QComboBox {:id :primary :object-name "report-group-primary"
                                  :accessible-name "Primary grouping" :items ["Project" "Client"]}]
                     [:QComboBox {:id :secondary :object-name "report-group-secondary"
                                  :accessible-name "Secondary grouping" :items ["Task" "Description"]
                                  :current-index 1}]
+                    [:QWidget {:stretch 1}]
+                    [:QLabel {:id :total :object-name "reports-total" :text "Total   00:00:00"}]
+                    [:QPushButton {:id :copy :object-name "report-copy" :text "Copy report" :enabled false
+                                   :tool-tip "Copy all rows in this report, including collapsed groups"}]]
+                    [:QWidget {:layout [:hbox {:margins 0}]}
                     [:QLabel {:text "Filter by:"}]
                     [:QComboBox {:id :project :object-name "report-project"
                                  :accessible-name "Filter by project" :items ["All projects"]}]
                     [:QComboBox {:id :client :object-name "report-client"
                                  :accessible-name "Filter by client" :items ["All clients"]}]
-                    [:QWidget {:stretch 1}]
-                    [:QLabel {:id :total :object-name "reports-total" :text "Total   00:00:00"}]
-                    [:QPushButton {:id :copy :object-name "report-copy" :text "Copy report" :enabled false
-                                   :tool-tip "Copy all rows in this report, including collapsed groups"}]]
+                    [:QWidget {:stretch 1}]]]
                    [:QWidget {:id :body :object-name "report-body" :stretch 1 :layout [:vbox {:margins 0}]}]])
         area (qt/make :QScrollArea {:object-name "report-list" :widget-resizable true})
         refresh! (fn []
