@@ -13,6 +13,7 @@
             [jktt.confirm :as confirm]
             [jktt.completion :as completion]
             [jktt.fake-backend :as fake]
+            [jktt.gui-checks :as checks]
             [jktt.icons :as icons]
             [jktt.qt :as tracker]
             [jktt.tools :as tools]
@@ -125,9 +126,10 @@
           (let [win (:owner @tracker/current)
                 actions (qt/get (qt/find win "timer-actions") :geometry)
                 ticker (qt/get (qt/find win "ticker-row") :geometry)]
+            (check "wide tracker layout" true (:ok? (checks/check-tracker-layout!)))
             (check "start is icon-only" [true ""]
                    [(icons/icon? (qt/find win "start-stop")) (a/text "start-stop")])
-            (check "start button row sits 2 px above the ticker" 2
+            (check "start button row sits close above the ticker" 0
                    (- (:y ticker) (+ (:y actions) (:height actions))))))
         (fn [] (check "projects offered" "No project" (a/text "project"))
           (check "adding a task requires a project" false
@@ -172,7 +174,9 @@
                    (check "narrow description aligns with selectors" width
                           (:width (qt/get (qt/find win "tracker-description-row") :geometry)))
                    (check "project and task wrap without overlapping" true
-                          (>= (:y task) (+ (:y project) (:height project)))))
+                          (>= (:y task) (+ (:y project) (:height project))))
+                   (check "compact inputs align with equal visible gaps" true
+                          (:ok? (checks/check-tracker-layout!))))
                  (check "compact description reserves no space for the hidden header" [false 0]
                         [(qt/get (qt/find win "tracker-description-header") :visible)
                          (:y (qt/get (qt/find win "tracker-description-row") :geometry))])
@@ -582,7 +586,7 @@
                 ticker (geometry "elapsed")
                 {:keys [x y width height]} (geometry "tracking-since")
                 text-width (fn [id] (:width (qt/get (qt/find win id) :size-hint)))]
-            (check "running controls stay 2 px above the ticker" 2
+            (check "running controls stay close above the ticker" 0
                    (- (:y (geometry "ticker-row")) (+ (:y actions) (:height actions))))
             (check "wide ticker only reserves room for its text and padding"
                    (+ 24 (max (text-width "elapsed-time") (text-width "tracking-since"))) (:width ticker))

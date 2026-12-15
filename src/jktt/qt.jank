@@ -102,13 +102,14 @@
         project-id (:project-id form)
         project (first (filter #(= project-id (:id %)) (:projects snapshot)))
         can-add? (and (not loading) (:task-enabled c))
-        edited? (vm/edited? s)]
+        edited? (vm/edited? s)
+        hide-header? (and compact-selectors? (not edited?))]
     [:QWidget {:layout [:vbox {:spacing 0 :margins 0}]}
      [:QGroupBox {:layout :vbox}
       [:QWidget {:layout [:grid {:margins 0}]}
        [:QWidget {:object-name "tracker-description-header" :minimum-width 1 :minimum-height 18 :maximum-width 446
                   :layout [:hbox {:margins 0 :spacing 4}] :cell [0 0]
-                  :visible (or (not compact-selectors?) edited?)}
+                  :visible (not hide-header?)}
         (when-not compact-selectors? (description-icon))
         [:QLabel {:object-name "tracker-description-label" :text "Task description" :minimum-width 0
                   :visible (not compact-selectors?)}]
@@ -116,8 +117,8 @@
         (when edited?
           [:QPushButton {:key :save :object-name "save" :text "Save changes"
                          :enabled (:save-enabled c) :on {:clicked #(t/save! ctx)}}])]
-       [:QWidget {:id :timer-stack :object-name "timer-stack" :cell [0 1 3 1]
-                  :layout [:vbox {:spacing 2 :margins 0}]}
+       [:QWidget {:id :timer-stack :object-name "timer-stack" :cell (if hide-header? [0 1 2 1] [0 1 3 1])
+                  :layout [:vbox {:spacing 0 :margins 0}]}
         [:QWidget {:stretch 1}]
         [:QWidget {:object-name "timer-actions" :layout [:hbox {:margins 0}]}
          [:QWidget {:stretch 1}]
@@ -134,7 +135,7 @@
         [:QWidget {:object-name "ticker-row" :layout [:hbox {:spacing 0 :margins 0}]}
          [:QWidget {:stretch 1}]
          [:QPushButton {:id :elapsed :object-name "elapsed" :flat true :enabled (and running (not busy))
-                        :layout [:vbox {:spacing 0 :margins [12 2 12 2]}]
+                        :layout [:vbox {:spacing 0 :margins [12 1 12 1]}]
                         :accessible-name "Edit timer start time" :tool-tip "Edit start time"}
           [:QLabel {:id :elapsed-time :object-name "elapsed-time" :alignment #{:align-center}}]
           [:QLabel {:id :tracking-since :object-name "tracking-since" :alignment #{:align-center}
@@ -142,7 +143,7 @@
          [:QWidget {:stretch 1}]]
         [:QWidget {:stretch 1}]]
        [:QWidget {:object-name "tracker-description-row" :maximum-width 446 :layout [:hbox {:spacing 4 :margins 0}]
-                  :cell (if (and compact-selectors? (not edited?)) [0 0] [1 0])}
+                  :cell (if hide-header? [0 0] [1 0])}
         (when compact-selectors? (description-icon))
         [:QLineEdit {:object-name "description" :accessible-name "Task description"
                     :stretch 1 :text (or (:description form) "")
@@ -157,7 +158,8 @@
        ;; Keep the grid shrinkable even while both groups occupy one row.
        ;; One breakpoint moves the task group and switches both labels together.
        [:QWidget {:id :selectors :object-name "tracker-selectors" :minimum-width 1 :maximum-width 446
-                  :layout [:hbox {:margins 0 :spacing 0}] :cell [2 0]}
+                  :layout [:hbox {:margins 0 :spacing 0}]
+                  :cell (if hide-header? [1 0] [2 0])}
         [:QWidget {:object-name "tracker-selector-grid" :minimum-width 1 :stretch 1
                    :layout [:grid {:margins 0 :spacing 6}]}
         [:QWidget {:object-name "tracker-project-group" :cell [0 0]

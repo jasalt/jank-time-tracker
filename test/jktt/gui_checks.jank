@@ -1,0 +1,42 @@
+(ns jktt.gui-checks
+  "Read-only checks shared by the fixture REPL and headless GUI scenario."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.native :as n]
+            [jktt.qt :as tracker])
+  (:include "cljn_qt/typed.hpp"))
+
+(defn- bounds [root name]
+  ;; Compare actual controls across their different parent layouts.
+  (n/with [w QWidget (qt/find root name)]
+    (let [p (cpp/.mapToGlobal w (cpp/QPoint (cpp/int 0) (cpp/int 0)))]
+      {:x (cpp/.x p) :y (cpp/.y p) :width (cpp/.width w) :height (cpp/.height w)})))
+
+(defn- gap [above below]
+  (- (:y below) (+ (:y above) (:height above))))
+
+(defn check-tracker-layout!
+  "Check the current breakpoint without resizing or changing the draft."
+  []
+  (qt/gui
+    (fn []
+      (let [{:keys [owner state]} @tracker/current
+            _ (when-not (and owner (qt/get (qt/find owner "description") :visible))
+                (throw (ex-info "Show the tracker page first" {})))
+            compact? (:compact-selectors? @state)
+            field (bounds owner "description")
+            project (bounds owner "project")
+            task (bounds owner "task")
+            actions (bounds owner "timer-actions")
+            ticker (bounds owner "ticker-row")
+            gaps [(gap field project) (gap project task)]
+            labels (mapv #(qt/get (qt/find owner (str "tracker-" % "-label")) :visible)
+                         ["description" "project" "task"])
+            ok? (and (= labels (vec (repeat 3 (not compact?))))
+                     (= (:x field) (:x project))
+                     (= 0 (gap actions ticker))
+                     (if compact?
+                       (and (= (:x project) (:x task)) (= [6 6] gaps))
+                       (and (= (:y project) (:y task)) (< (:x project) (:x task)))))]
+        {:ok? ok? :compact? (boolean compact?) :labels labels
+         :input-x (mapv :x [field project task]) :timer-gap (gap actions ticker)
+         :field-gaps (when compact? gaps)}))))
