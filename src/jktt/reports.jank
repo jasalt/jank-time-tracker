@@ -73,35 +73,32 @@
         rows (ui/mount! nil #(list-view (:groups @report) expanded) {:watch [expanded]})
         {:keys [root ids]}
         (ui/build [:QWidget {:layout [:vbox {:margins 0 :spacing 1}]}
-                   [:QWidget {:id :toolbar-background :object-name "report-toolbar-background" :layout [:hbox {:margins [12 6 12 6]}]
+                   [:QWidget {:object-name "report-toolbar-background" :layout [:hbox {:margins [12 6 12 6] :spacing 0}]
                               :style-sheet "QWidget#report-toolbar-background { background-color: palette(alternate-base); }"}
-                    [:QWidget {:stretch 1}]
-                    [:QWidget {:id :toolbar :object-name "report-toolbar" :stretch 1000 :layout [:flow {:margins 0 :spacing 6}]}
-                    [:QWidget {:id :group-controls :object-name "report-group-controls" :layout [:hbox {:margins 0}]}
+                    [:QWidget {:id :toolbar :object-name "report-toolbar" :layout [:flow {:margins 0 :spacing 6}]}
+                    [:QWidget {:object-name "report-group-slot" :stretch 1 :layout [:hbox {:margins 0 :spacing 0}]}
+                     [:QWidget {:stretch 1}]
+                     [:QWidget {:id :group-controls :object-name "report-group-controls" :layout [:hbox {:margins 0}]}
                     [:QLabel {:text "Group by:"}]
                     [:QComboBox {:id :primary :object-name "report-group-primary"
                                  :accessible-name "Primary grouping" :items ["Project" "Client"]}]
                     [:QComboBox {:id :secondary :object-name "report-group-secondary"
                                  :accessible-name "Secondary grouping" :items ["Task" "Description"]
                                  :current-index 1}]]
-                    [:QWidget {:id :filter-controls :object-name "report-filter-controls" :layout [:hbox {:margins 0}]}
+                     [:QWidget {:stretch 1}]]
+                    [:QWidget {:object-name "report-filter-slot" :stretch 1 :layout [:hbox {:margins 0 :spacing 0}]}
+                     [:QWidget {:stretch 1}]
+                     [:QWidget {:id :filter-controls :object-name "report-filter-controls" :layout [:hbox {:margins 0}]}
                     [:QLabel {:text "Filter by:"}]
                     [:QComboBox {:id :project :object-name "report-project"
                                  :accessible-name "Filter by project" :items ["All projects"]}]
                     [:QComboBox {:id :client :object-name "report-client"
-                                 :accessible-name "Filter by client" :items ["All clients"]}]]]
-                    [:QWidget {:stretch 1}]]
+                                 :accessible-name "Filter by client" :items ["All clients"]}]]
+                     [:QWidget {:stretch 1}]]]]
                    [:QWidget {:id :body :object-name "report-body" :stretch 1 :layout [:vbox {:margins 0}]}]])
         copy (qt/make :QPushButton {:object-name "report-copy" :text "Copy report" :enabled false
                                    :tool-tip "Copy all rows in this report, including collapsed groups"})
         area (qt/make :QScrollArea {:object-name "report-list" :widget-resizable true})
-        size-toolbar! (fn [width]
-                        (let [group-width (:width (qt/get (:group-controls ids) :size-hint))
-                              filter-width (:width (qt/get (:filter-controls ids) :size-hint))
-                              both (+ 6 group-width filter-width)
-                              available (max 0 (- width 24))]
-                          (qt/set! (:toolbar ids) :maximum-width
-                                   (if (>= available both) both (max group-width filter-width)))))
         refresh! (fn []
                    (let [{:keys [snapshot entry-tasks]} @state
                          choices {:project (vm/report-project-options (:projects snapshot))
@@ -115,9 +112,11 @@
                          (swap! options assoc dimension choice)
                          (qt/set-items! (get ids dimension) (mapv :label choice))
                          (qt/set! (get ids dimension) :current-index (or i 0))))
-                     ;; Center the whole line when wide, or the wrapped groups
-                     ;; in a compact column when the two don't fit together.
-                     (size-toolbar! (:width (qt/get (:toolbar-background ids) :size)))
+                     ;; Cap the single row at its preferred width. Flow alone decides
+                     ;; when to wrap; each slot centers its controls on its line.
+                     (qt/set! (:toolbar ids) :maximum-width
+                              (+ 6 (:width (qt/get (:group-controls ids) :size-hint))
+                                 (:width (qt/get (:filter-controls ids) :size-hint))))
                      (let [next (-> (vm/report-list snapshot (now) zone (selected-range) entry-tasks
                                                     primary secondary @filters)
                                     (update :groups (fn [groups]
@@ -139,8 +138,6 @@
                         (swap! grouping assoc dimension choice)
                         (when (= dimension 0) (reset! expanded #{}))
                         (refresh!)))))]
-    (qt/on-event! (:toolbar-background ids) :resize
-                  (fn [{:keys [width]}] (size-toolbar! width) nil))
     (qt/add! (:body ids) (:root plot) {:stretch 1})
     (qt/add! (:body ids) area {:stretch 2})
     (native/with [scroll QScrollArea area contents QWidget (ui/root rows)]

@@ -78,6 +78,25 @@
 (defn- status-is [text] #(= text (a/text "status")))
 (defn- running [state] (first (filter #(nil? (:end %)) (vals (:entries @state)))))
 
+(defn- report-layout []
+  (let [win (:owner @tracker/current)
+        geometry (fn [id] (qt/get (qt/find win (str "report-" id)) :geometry))
+        toolbar (geometry "toolbar")
+        width (:width (geometry "toolbar-background"))
+        bounds (fn [kind]
+                 (let [slot (geometry (str kind "-slot"))
+                       controls (geometry (str kind "-controls"))
+                       left (+ (:x toolbar) (:x slot) (:x controls))
+                       top (+ (:y slot) (:y controls))]
+                   [left top (+ left (:width controls)) (+ top (:height controls))]))
+        [gl gt gr gb] (bounds "group")
+        [fl ft fr] (bounds "filter")
+        centered? (fn [left right] (<= (abs (- width left right)) 1))]
+    (cond
+      (and (= gt ft) (= 6 (- fl gr)) (centered? gl fr)) :single
+      (and (>= ft gb) (centered? gl gr) (centered? fl fr)) :wrapped
+      :else :misaligned)))
+
 (defn -main [& _]
   (reset! now (at "2026-01-02T10:00:00Z"))
   (let [state (fake/state [early late])
@@ -252,19 +271,7 @@
                                        ["show-tracker" "show-reports" "show-projects" "show-settings"])))))
         (fn [] (a/click! "show-reports")
           (qt/set! (:owner @tracker/current) :size {:width 1200 :height 720}))
-        (wait "report grouping and filters fit on one row when wide"
-              (fn [] (let [win (:owner @tracker/current)
-                           geometry (fn [id] (qt/get (qt/find win id) :geometry))
-                           group (geometry "report-group-controls")
-                           filter (geometry "report-filter-controls")]
-                       (and (= (:y group) (:y filter))
-                            (>= (:x filter) (+ (:x group) (:width group)))))))
-        (fn [] (let [win (:owner @tracker/current)
-                     geometry (fn [id] (qt/get (qt/find win id) :geometry))
-                     toolbar (geometry "report-toolbar")
-                     background (geometry "report-toolbar-background")]
-                 (check "report grouping and filters are centered together" true
-                        (<= (abs (- (:x toolbar) (- (:width background) (+ (:x toolbar) (:width toolbar))))) 1))))
+        (wait "report grouping and filters share one centered row when wide" (fn [] (= :single (report-layout))))
         (fn [] (let [win (:owner @tracker/current)
                      geometry (fn [id] (qt/get (qt/find win id) :geometry))
                      picker (geometry "range")
@@ -275,22 +282,11 @@
                              (< (:y copy) (+ (:y picker) (:height picker)))
                              (<= 0 (- (:x copy) (+ (:x picker) (:width picker))) 10)
                              (<= (abs (- (:x picker) (- (:width row) (+ (:x copy) (:width copy))))) 1)))))
+        (fn [] (qt/set! (:owner @tracker/current) :size {:width 550 :height 720}))
+        (fn [] (check "report controls centered at 550 px regardless of font size" false
+                      (= :misaligned (report-layout))))
         (fn [] (qt/set! (:owner @tracker/current) :size {:width 300 :height 720}))
-        (wait "report toolbar wraps when narrow"
-              (fn [] (let [win (:owner @tracker/current)
-                           geometry (fn [id] (qt/get (qt/find win id) :geometry))
-                           group (geometry "report-group-controls")
-                           filter (geometry "report-filter-controls")]
-                       (>= (:y filter) (+ (:y group) (:height group))))))
-        (fn [] (let [win (:owner @tracker/current)
-                     geometry (fn [id] (qt/get (qt/find win id) :geometry))
-                     toolbar (geometry "report-toolbar")
-                     background (geometry "report-toolbar-background")
-                     group (geometry "report-group-controls")
-                     filter (geometry "report-filter-controls")]
-                 (check "wrapped report controls stay centered with compact margins" true
-                        (and (<= (abs (- (:x toolbar) (- (:width background) (+ (:x toolbar) (:width toolbar))))) 1)
-                             (<= (:width toolbar) (max (:width group) (:width filter)))))))
+        (wait "wrapped report groups are individually centered" (fn [] (= :wrapped (report-layout))))
         (fn [] (qt/set! (:owner @tracker/current) :size {:width 850 :height 720}))
         (fn [] (let [win (:owner @tracker/current)
                      heading (qt/get (qt/find win "report-histogram-title") :geometry)
