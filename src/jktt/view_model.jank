@@ -202,18 +202,54 @@
                    :date (format "{:04}-{:02}" y m) :short (month-names (dec m))}))
               (range first-i (inc last-i)))))))
 
+(defn- clipped-entries [{:keys [entries history running]} now zone range]
+  (let [[range-start range-stop] (range-bounds zone range)
+        range-end (min now range-stop)]
+    (for [{:keys [start end] :as entry} (cond-> (vec (or history entries)) running (conj running))
+          :when start
+          :let [from (max start range-start) to (min range-end (or end now))]
+          :when (< from to)]
+      (assoc entry :from from :to to :ms (- to from)))))
+
+(defn- report-groups [dimension rows]
+  (->> (group-by #(get-in % [dimension :key]) rows)
+       vals
+       (map (fn [items]
+              (assoc (get (first items) dimension)
+                     :ms (reduce + 0 (map :ms items)) :items items)))
+       (sort-by (juxt #(str/lower-case (:label %)) #(pr-str (:key %))))))
+
+(defn report-list
+  "Summarize clipped time by project or client, then by description or task.
+  Group identities are separate from display labels, which need not be unique."
+  [{:keys [projects] :as snapshot} now zone range entry-tasks primary secondary]
+  (let [projects (into {} (map (juxt :id identity) projects))
+        rows (for [{:keys [project-id task-id ms] :as entry} (clipped-entries snapshot now zone range)
+                   :let [pid (not-empty project-id)
+                         tid (not-empty task-id)
+                         {:keys [name client-id client-name color]} (get projects pid)
+                         client (when-not (str/blank? client-name) client-name)
+                         description (when-not (str/blank? (:description entry)) (:description entry))]]
+               {:ms ms
+                :project {:key pid :label (or name (entry-context [] entry)) :color color}
+                :client {:key (or (not-empty client-id) client) :label (or client "No client")}
+                :task {:key (when tid [pid tid])
+                       :label (if tid (or (get-in entry-tasks [pid tid]) (str "Task " (short-id tid))) no-task)}
+                :description {:key description :label (entry-title entry)}})]
+    {:total (reduce + 0 (map :ms rows))
+     :groups (mapv (fn [{:keys [items] :as group}]
+                     (-> group
+                         (dissoc :items)
+                         (assoc :children (mapv #(dissoc % :items) (report-groups secondary items)))))
+                   (report-groups primary rows))}))
+
 (defn period-stats
   "Time tracked in resolved `range` (see resolve-range). Entries and the
   running timer are clipped to the range and at `now`. :days holds one
   bucket per day, or per month for ranges longer than 62 days."
-  [{:keys [entries history projects running]} now zone range]
-  (let [[range-start range-stop] (range-bounds zone range)
-        range-end (min now range-stop)
-        project-map (into {} (map (juxt :id identity) projects))
-        rows (for [{:keys [start end project-id] :as e} (cond-> (or history entries) running (conj running))
-                   :when start
-                   :let [from (max start range-start) to (min range-end (or end now))]
-                   :when (< from to)
+  [{:keys [projects] :as snapshot} now zone range]
+  (let [project-map (into {} (map (juxt :id identity) projects))
+        rows (for [{:keys [from to project-id] :as e} (clipped-entries snapshot now zone range)
                    :let [project (project-map project-id) client (:client-name project)]]
                {:from from :to to :ms (- to from)
                 :client (if (str/blank? client) "No client" client)

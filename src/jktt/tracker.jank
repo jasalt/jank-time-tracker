@@ -58,11 +58,11 @@
                                         (catch cpp/jank.runtime.object_ref _ {}))])))
                  {:owner owner :on-done #(swap! state update :entry-tasks merge %)}))))
 
-(defn- apply-snapshot! [{:keys [svc state] :as ctx} snapshot]
+(defn- apply-snapshot! [{:keys [state] :as ctx} snapshot]
   (let [was-running (some? (get-in @state [:snapshot :running]))
-        running (:running snapshot)]
+        {:keys [running history entries]} snapshot]
     (swap! state assoc :snapshot snapshot :loaded true)
-    (resolve-entry-tasks! ctx (:entries snapshot))
+    (resolve-entry-tasks! ctx (cond-> (or history entries) running (conj running)))
     (cond
       running
       (do (swap! state assoc :form (select-keys running [:description :project-id :task-id :billable]))
