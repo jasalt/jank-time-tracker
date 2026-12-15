@@ -87,7 +87,7 @@
                        nil))))))
 
 (defn tracker-view [{:keys [state] :as ctx}]
-  (let [{:keys [form busy snapshot status tasks] :as s} @state
+  (let [{:keys [form busy snapshot status tasks compact-selectors?] :as s} @state
         running (some? (:running snapshot))
         c (vm/controls running busy (boolean (seq (:project-id form))))
         projects (vm/project-options (:projects snapshot))
@@ -113,14 +113,14 @@
         [:QPushButton {:id :start-stop :object-name "start-stop" :text (if running "Stop" "Start")
                       :enabled (:primary-enabled c)
                       :on {:clicked #(t/toggle! ctx)}}]]
-       [:QWidget {:object-name "tracker-selectors" :maximum-width 446 :layout [:flow {:margins 0}]
+       [:QWidget {:id :selectors :object-name "tracker-selectors" :maximum-width 446 :layout [:flow {:margins 0}]
                   :cell [2 0]}
-        [:QWidget {:object-name "tracker-project-group" :stretch 1 :maximum-width 220 :layout [:vbox {:margins 0}]}
-         [:QWidget {:layout [:hbox {:margins 0 :spacing 4}]}
-          [:QPushButton {:id :project-icon :object-name "tracker-project-icon" :flat true
-                         :maximum-width 16 :maximum-height 16 :accessible-name "Project"}]
-          [:QLabel {:object-name "tracker-project-label" :text "Project" :stretch 1}]]
-         [:QWidget {:object-name "tracker-project-controls" :layout [:hbox {:margins 0}]}
+        [:QWidget {:object-name "tracker-project-group" :stretch 1 :maximum-width 220 :layout [:grid {:margins 0 :spacing 4}]}
+         [:QPushButton {:id :project-icon :object-name "tracker-project-icon" :flat true :cell [0 0]
+                        :maximum-width 16 :maximum-height 16 :accessible-name "Project"}]
+         [:QLabel {:object-name "tracker-project-label" :text "Project" :cell [0 1] :visible (not compact-selectors?)}]
+         [:QWidget {:id :project-controls :object-name "tracker-project-controls" :layout [:hbox {:margins 0}]
+                    :cell (if compact-selectors? [0 1] [1 0 1 2])}
           [:QComboBox {:object-name "project" :stretch 1 :minimum-width 120 :enabled (:inputs-enabled c)
                        :items (mapv :label projects)
                        :current-index (vm/index-of projects (:project-id form))
@@ -129,12 +129,12 @@
                          :maximum-width 32 :enabled (:inputs-enabled c) :tool-tip "Add project"
                          :on {:clicked #(project-form/open! ctx (fn [project select?]
                                                                  (t/project-created! ctx project select?)))}}]]]
-        [:QWidget {:object-name "tracker-task-group" :stretch 1 :maximum-width 220 :layout [:vbox {:margins 0}]}
-         [:QWidget {:layout [:hbox {:margins 0 :spacing 4}]}
-          [:QPushButton {:id :task-icon :object-name "tracker-task-icon" :flat true
-                         :maximum-width 16 :maximum-height 16 :accessible-name "Task / activity"}]
-          [:QLabel {:object-name "tracker-task-label" :text "Task / activity" :stretch 1}]]
-         [:QWidget {:object-name "tracker-task-controls" :layout [:hbox {:margins 0}]}
+        [:QWidget {:object-name "tracker-task-group" :stretch 1 :maximum-width 220 :layout [:grid {:margins 0 :spacing 4}]}
+         [:QPushButton {:id :task-icon :object-name "tracker-task-icon" :flat true :cell [0 0]
+                        :maximum-width 16 :maximum-height 16 :accessible-name "Task / activity"}]
+         [:QLabel {:object-name "tracker-task-label" :text "Task / activity" :cell [0 1] :visible (not compact-selectors?)}]
+         [:QWidget {:id :task-controls :object-name "tracker-task-controls" :layout [:hbox {:margins 0}]
+                    :cell (if compact-selectors? [0 1] [1 0 1 2])}
           [:QComboBox {:object-name "task" :stretch 1 :minimum-width 120
                        :enabled (and (not loading) (:task-enabled c))
                        :items (if loading [vm/loading-tasks] (mapv :label task-opts))
@@ -442,6 +442,15 @@
       nil)
     (let [ticker (:elapsed (ui/ids m))]
       (qt/on! ticker :clicked (mount-start-popup! ctx ticker)))
+    (qt/on-event! (:selectors (ui/ids m)) :resize
+                  (fn [{:keys [width]}]
+                    (let [ids (ui/ids m)
+                          required (+ 6 (:width (qt/get (:project-controls ids) :size-hint))
+                                      (:width (qt/get (:task-controls ids) :size-hint)))
+                          compact? (< width required)]
+                      (when (not= compact? (boolean (:compact-selectors? @(:state ctx))))
+                        (swap! (:state ctx) assoc :compact-selectors? compact?)))
+                    nil))
     (qt/on-event! win :resize
                   (fn [{:keys [width height]}] ((:viewport! prefs) width height) nil))
     (qt/on-event! (:scroll (ui/ids m)) :resize

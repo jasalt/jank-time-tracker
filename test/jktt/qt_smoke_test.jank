@@ -156,6 +156,15 @@
                                 (>= (:y task) (+ (:y project) (:height project))))
                          (check "wrapped selectors respect their maximum width" true
                                 (every? (fn [item] (<= (:width item) (min width 220))) [project task])))))
+                 (doseq [kind ["project" "task"]]
+                   (let [g (fn [part] (qt/get (qt/find win (str "tracker-" kind "-" part)) :geometry))
+                         icon (g "icon") controls (g "controls")]
+                     (check (str kind " label hides when wrapped") false
+                            (qt/get (qt/find win (str "tracker-" kind "-label")) :visible))
+                     (check (str kind " icon sits beside wrapped controls") true
+                            (and (>= (:x controls) (+ (:x icon) (:width icon)))
+                                 (< (:y icon) (+ (:y controls) (:height controls)))
+                                 (< (:y controls) (+ (:y icon) (:height icon)))))))
                  (check "title and duration remain" ["early" "01:00:00"] [(a/text "title-a") (a/text "duration-a")])
                  (a/screenshot! "target/screenshots/narrow.png")
                  (qt/set! win :size {:width 850 :height 720})))
@@ -177,6 +186,8 @@
                  (doseq [kind ["project" "task"]]
                    (let [geometry (fn [part] (qt/get (qt/find win (str "tracker-" kind "-" part)) :geometry))
                          label (geometry "label") controls (geometry "controls")]
+                     (check (str kind " label returns when unwrapped") true
+                            (qt/get (qt/find win (str "tracker-" kind "-label")) :visible))
                      (check (str kind " label is above its controls") true
                             (>= (:y controls) (:height label)))))))
 
