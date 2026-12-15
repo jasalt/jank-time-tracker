@@ -16,8 +16,9 @@
                :task (launch "./run-tests")}
   test:warm   {:doc "Run all unit tests in the shared JIT worker"
                :task (launch "./run-tests" "--warm")}
-  test:tools  {:doc "Test the supervisor, HTTP fixture and Kimai launchers offline"
-               :task (do (shell "bb test/smoke_dev_test.bb")
+  test:tools  {:doc "Test the compiler setup, launchers, supervisor and HTTP fixture offline"
+               :task (do (shell "bb test/launchers_test.bb")
+                         (shell "bb test/smoke_dev_test.bb")
                          (shell "bb test/kimai_test.bb"))}
   smoke       {:doc "Build and run the standalone AOT GUI scenario"
                :task (launch "./run-smoke")}

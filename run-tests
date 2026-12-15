@@ -14,7 +14,6 @@ if [[ ${1:-} == --warm ]]; then
   fi
   exec ./run-smoke-dev unit
 fi
-source tools/jank-env.sh
 
 # A local HTTP server for the transport test.
 coproc server { exec bb test/echo_server.bb; }
@@ -22,5 +21,5 @@ trap 'kill "$server_PID" 2>/dev/null' EXIT
 read -r port <&"${server[0]}"
 export JKTT_TEST_SERVER=http://127.0.0.1:$port
 
-"$JANK" "${curl_flags[@]}" -I src \
+bb tools/jktt/env.clj cli -I src \
   --module-path src:test run-main jktt.test-runner -- "$@"

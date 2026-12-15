@@ -15,7 +15,7 @@ in
   ];
 
   env = {
-    # Tells build.sh / run-tests that jank can load these libraries as is.
+    # Tells tools/jktt/env.clj that jank can load these libraries as is.
     JKTT_NIX_ENV = "1";
     QT_PLUGIN_PATH = "${qt.qtbase}/${pluginPrefix}:${qt.qtwayland}/${pluginPrefix}";
     FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };

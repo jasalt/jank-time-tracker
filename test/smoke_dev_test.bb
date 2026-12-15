@@ -116,8 +116,8 @@ done
 (defn isolated [test]
   (binding [*root* (fs/create-temp-dir {:prefix "smoke-dev-"})]
     (try
-      (doseq [dir ["src/jktt" "test/jktt" "tools" "qt/src"]] (fs/create-dirs (path dir)))
-      (doseq [file ["src/jktt/qt.jank" "test/jktt/gui_checks.jank" "tools/jank-env.sh" "devenv.nix"]]
+      (doseq [dir ["src/jktt" "test/jktt" "tools/jktt" "qt/src"]] (fs/create-dirs (path dir)))
+      (doseq [file ["src/jktt/qt.jank" "test/jktt/gui_checks.jank" "tools/jktt/env.clj" "devenv.nix"]]
         (spit (path file) ""))
       (fs/copy "test/echo_server.bb" (path "test/echo_server.bb"))
       (spit (path "run-smoke-dev") (-> (slurp "run-smoke-dev")

@@ -48,7 +48,7 @@ runs one namespace and `bb smoke:dev status` checks the shared worker.
 | `bb e2e:kimai:gui OUT` | `scripts/kimai-gui-e2e.sh OUT` | Kimai scenarios through the window |
 
 `JANK=/path/to/jank` picks the jank, `OPT=3` the optimization level. A build
-takes about a minute per binary. Keep `tools/jank-env.sh` for manual setups:
+takes about a minute per binary. `tools/jktt/env.clj` resolves the compiler and native flags for builds and tests:
 the unpatched Nix Jank can load the HTTP tests but fail to resolve Qt symbols
 when using Fedora's Qt. In `devenv` the helper only collects pkg-config flags.
 
@@ -314,7 +314,7 @@ What it took, as of jank 0.1-alpha:
   locals live in libstdc++. libcurl's C API has no such problem.
 - **A Nix-built jank can't load the system's libcurl or Qt** in its JIT
   (older glibc), and jank loads every module into its JIT, also when
-  compiling. `tools/jank-env.sh` runs the compiler from a copy patched onto
+  compiling. `tools/jktt/env.clj` runs the compiler from a copy patched onto
   the system loader; binaries link against the system libraries.
 
 ## Credits
