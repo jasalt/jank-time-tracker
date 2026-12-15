@@ -87,7 +87,7 @@
                        nil))))))
 
 (defn tracker-view [{:keys [state] :as ctx}]
-  (let [{:keys [form busy snapshot status tasks]} @state
+  (let [{:keys [form busy snapshot status tasks] :as s} @state
         running (some? (:running snapshot))
         c (vm/controls running busy (boolean (seq (:project-id form))))
         projects (vm/project-options (:projects snapshot))
@@ -142,7 +142,8 @@
         [:QLabel {:id :elapsed-time :object-name "elapsed-time" :alignment #{:align-center}}]
         [:QLabel {:id :tracking-since :object-name "tracking-since" :alignment #{:align-center}
                   :style-sheet "font-size: 11px;"}]]
-       (button "save" "Save changes" (:save-enabled c) #(t/save! ctx))]]
+       (when (vm/edited? s)
+         (button "save" "Save changes" (:save-enabled c) #(t/save! ctx)))]]
      [:QWidget {:layout :hbox} [:QLabel {:text "Recent entries" :stretch 1}]
       [:QLabel {:id :today :object-name "today"}]
       (button "refresh" "Refresh" (:refresh-enabled c) #(t/load! ctx))]

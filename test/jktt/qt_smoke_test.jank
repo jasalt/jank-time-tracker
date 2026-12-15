@@ -94,7 +94,8 @@
         (fn [] (check "entries shown" ["late" "early"] [(a/text "title-b") (a/text "title-a")]))
         (fn [] (check "idle" ["Start" "00:00:00" ""] [(a/text "start-stop") (a/text "elapsed-time") (a/text "status")])
           (check "no tracking start caption while idle" false
-                 (qt/get (qt/find (:owner @tracker/current) "tracking-since") :visible)))
+                 (qt/get (qt/find (:owner @tracker/current) "tracking-since") :visible))
+          (check "save hidden while idle" false (a/exists? "save")))
         (fn [] (check "projects offered" "No project" (a/text "project"))
           (check "adding a task requires a project" false
                  (qt/get (qt/find (:owner @tracker/current) "tracker-add-task") :enabled)))
@@ -375,6 +376,7 @@
         (fn [] (a/click! "start-stop"))
         (wait "the start" (status-is "Starting timer complete."))
         (fn [] (check "running" "Stop" (a/text "start-stop"))
+          (check "save hidden on an unchanged timer" false (a/exists? "save"))
           (swap! now + 5000))
         (wait "the ticker to advance by itself" (fn [] (= "00:00:05" (a/text "elapsed-time"))))
         (fn [] (reset! now (at "2026-01-02T10:00:00Z")))
@@ -407,12 +409,14 @@
         (fn [] (check "billable unchecked in the form" [false false]
                       [(a/checked? "billable") (get-in @(:state @tracker/current) [:form :billable])]))
         (fn [] (a/type! "description" "GUI work, revised"))
-        (fn [] (a/click! "save"))
+        (fn [] (check "save visible with edits" true (qt/get (qt/find (:owner @tracker/current) "save") :visible))
+          (a/click! "save"))
         (wait "the save" (status-is "Saving timer complete."))
         (wait "the unlisted task" (fn [] (= "Task t2" (a/text "task"))))
         (fn [] (check "save preserved the task" "t2" (:task-id (running state))))
         (fn [] (check "saved" ["GUI work, revised" false] ((juxt :description :billable) (running state))))
-        (fn [] (a/screenshot! "target/screenshots/running.png")
+        (fn [] (check "save hidden after saving" false (a/exists? "save"))
+          (a/screenshot! "target/screenshots/running.png")
           (a/type! "description" "Unsaved draft")
           (let [win (:owner @tracker/current)
                 caption (qt/find win "tracking-since")
@@ -443,6 +447,8 @@
         (fn [] (check "Escape did not save the start time" (at "2026-01-02T09:55:00Z") (:start (running state)))
           (a/type! "description" "GUI work, revised"))
 
+        (wait "save hidden after reverting edits"
+              (fn [] (not (qt/get (qt/find (:owner @tracker/current) "save") :visible))))
         (fn [] (reset! stopped-id (:id (running state)))
           (qt/set! (:owner @tracker/current) :size {:width 660 :height 720}))
         (fn [] (a/click! "start-stop"))
