@@ -108,28 +108,30 @@
                      :enabled (:primary-enabled c) :minimum-width 80 :maximum-width 80
                      :on {:clicked #(t/toggle! ctx)}}]]
       [:QWidget {:object-name "tracker-selectors" :layout [:flow {:margins 0}]}
-       [:QWidget {:object-name "tracker-project-group" :stretch 1 :layout [:hbox {:margins 0}]}
-        [:QLabel {:text "Project"}]
-        [:QComboBox {:object-name "project" :stretch 1 :minimum-width 120 :enabled (:inputs-enabled c)
-                    :items (mapv :label projects)
-                    :current-index (vm/index-of projects (:project-id form))
-                    :on {:activated #(t/project-selected! ctx %)}}]
-       [:QPushButton {:object-name "tracker-add-project" :text "+" :accessible-name "Add project"
-                      :maximum-width 32 :enabled (:inputs-enabled c) :tool-tip "Add project"
-                      :on {:clicked #(project-form/open! ctx (fn [project select?]
-                                                              (t/project-created! ctx project select?)))}}]]
-       [:QWidget {:object-name "tracker-task-group" :stretch 1 :layout [:hbox {:margins 0}]}
-        [:QLabel {:text "Task / activity"}]
-        [:QComboBox {:object-name "task" :stretch 1 :minimum-width 120
-                    :enabled (and (not loading) (:task-enabled c))
-                    :items (if loading [vm/loading-tasks] (mapv :label task-opts))
-                    :current-index (if loading 0 (vm/index-of task-opts (:task-id form)))
-                    :on {:activated #(t/task-selected! ctx %)}}]
-       [:QPushButton {:object-name "tracker-add-task" :text "+" :accessible-name "Add task"
-                      :maximum-width 32 :enabled can-add?
-                      :tool-tip (if (seq project-id) "Add task" "Select a project to add a task")
-                      :on {:clicked #(task-dialog/open! (:owner ctx) (or (:name project) project-id)
-                                                        (fn [name done] (t/create-task! ctx project-id name done)))}}]]]
+       [:QWidget {:object-name "tracker-project-group" :stretch 1 :layout [:vbox {:margins 0}]}
+        [:QLabel {:object-name "tracker-project-label" :text "Project"}]
+        [:QWidget {:object-name "tracker-project-controls" :layout [:hbox {:margins 0}]}
+         [:QComboBox {:object-name "project" :stretch 1 :minimum-width 120 :enabled (:inputs-enabled c)
+                      :items (mapv :label projects)
+                      :current-index (vm/index-of projects (:project-id form))
+                      :on {:activated #(t/project-selected! ctx %)}}]
+         [:QPushButton {:object-name "tracker-add-project" :text "+" :accessible-name "Add project"
+                        :maximum-width 32 :enabled (:inputs-enabled c) :tool-tip "Add project"
+                        :on {:clicked #(project-form/open! ctx (fn [project select?]
+                                                                (t/project-created! ctx project select?)))}}]]]
+       [:QWidget {:object-name "tracker-task-group" :stretch 1 :layout [:vbox {:margins 0}]}
+        [:QLabel {:object-name "tracker-task-label" :text "Task / activity"}]
+        [:QWidget {:object-name "tracker-task-controls" :layout [:hbox {:margins 0}]}
+         [:QComboBox {:object-name "task" :stretch 1 :minimum-width 120
+                      :enabled (and (not loading) (:task-enabled c))
+                      :items (if loading [vm/loading-tasks] (mapv :label task-opts))
+                      :current-index (if loading 0 (vm/index-of task-opts (:task-id form)))
+                      :on {:activated #(t/task-selected! ctx %)}}]
+         [:QPushButton {:object-name "tracker-add-task" :text "+" :accessible-name "Add task"
+                        :maximum-width 32 :enabled can-add?
+                        :tool-tip (if (seq project-id) "Add task" "Select a project to add a task")
+                        :on {:clicked #(task-dialog/open! (:owner ctx) (or (:name project) project-id)
+                                                          (fn [name done] (t/create-task! ctx project-id name done)))}}]]]]
       [:QCheckBox {:object-name "billable" :text "Billable" :checked (boolean (:billable form))
                    :enabled (:inputs-enabled c) :on {"clicked(bool)" #(t/set-billable! ctx %)}}]
       [:QWidget {:layout :hbox}
