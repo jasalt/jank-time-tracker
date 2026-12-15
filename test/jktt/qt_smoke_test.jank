@@ -118,14 +118,19 @@
                       (:renders (ui/stats (tracker/part @tracker/current :rows)))))
         (fn [] (a/click! "show-reports")
           (let [win (:owner @tracker/current)]
-            (check "reports opens to statistics" [false true 1 0 true]
+            (check "reports shows histogram and work items together" [false true 1 false true true]
                    [(a/checked? "show-tracker") (a/checked? "show-reports")
                     (qt/get (qt/find win "pages") :current-index)
-                    (qt/get (qt/find win "report-tabs") :current-index)
-                    (qt/get (qt/find win "week-total") :visible)])))
-        (fn [] (check "weekly total" "Total   01:30:00" (a/text "week-total"))
-          (a/click! "expand-Acme"))
-        (wait "client details" (fn [] (a/exists? "details-Acme")))
+                    (a/exists? "report-tabs")
+                    (qt/get (qt/find win "week-chart") :visible)
+                    (qt/get (qt/find win "report-list") :visible)])))
+        (fn [] (check "weekly total" "Total   01:30:00" (a/text "reports-total"))
+          (let [win (:owner @tracker/current)
+                height (fn [id] (:height (qt/get (qt/find win id) :size)))
+                plot (height "report-histogram")
+                listing (height "report-list")]
+            (check "histogram takes one third of the report content" true
+                   (<= (- (* 2 plot) 3) listing (+ (* 2 plot) 3)))))
         (fn [] (check "target hidden by default" "" (a/text "week-goal"))
           (a/click! "show-settings")
           (a/toggle! "target-enabled")
@@ -149,23 +154,23 @@
         (wait "calendar navigation" (fn [] (= "Feb 2026" (a/text "range-month-1"))))
         (fn [] (a/click! "range-preset-last-week"))
         (fn [] (check "last week report" ["Total   00:00:00" "2025/12/22 - 2025/12/28" false]
-                      [(a/text "week-total") (a/text "range") (qt/get (popup) :visible)]))
+                      [(a/text "reports-total") (a/text "range") (qt/get (popup) :visible)]))
         (fn [] (pick-range! :this-month))
-        (fn [] (check "this month report" "Total   01:30:00" (a/text "week-total"))
+        (fn [] (check "this month report" "Total   01:30:00" (a/text "reports-total"))
           (a/screenshot! "target/screenshots/statistics-month.png"))
         (fn [] (pick-range! :last-month))
-        (fn [] (check "last month report" "Total   00:00:00" (a/text "week-total"))
+        (fn [] (check "last month report" "Total   00:00:00" (a/text "reports-total"))
           (pick-range! :this-year))
         (fn [] (check "year report by month" ["Total   01:30:00" "2026/01/01 - 2026/12/31"]
-                      [(a/text "week-total") (a/text "range")])
+                      [(a/text "reports-total") (a/text "range")])
           (a/click! "range"))
         (wait "the popup again" (fn [] (qt/get (popup) :visible)))
         (fn [] (a/click! "range-day-2026-01-02") (a/click! "range-day-2026-01-01"))
         (wait "custom range chosen" (fn [] (= "2026/01/01 - 2026/01/02" (a/text "range"))))
         (fn [] (check "custom range report" ["Total   01:30:00" false]
-                      [(a/text "week-total") (qt/get (popup) :visible)])
+                      [(a/text "reports-total") (qt/get (popup) :visible)])
           (pick-range! :this-week))
-        (fn [] (check "back to this week" "Total   01:30:00" (a/text "week-total")))
+        (fn [] (check "back to this week" "Total   01:30:00" (a/text "reports-total")))
         (fn [] (a/click! "show-settings")
           (let [win (:owner @tracker/current)
                 view (qt/find win "view-options")]
@@ -190,8 +195,7 @@
                                        ["show-tracker" "show-reports" "show-projects" "show-settings"])))))
         (fn [] (a/click! "show-reports")
           (pick-range! :last-week)
-          (qt/set! (qt/find (:owner @tracker/current) "report-tabs") :current-index 1)
-          (check "work items use the Statistics range" "Total   00:00:00" (a/text "reports-total"))
+          (check "work items use the selected date range" "Total   00:00:00" (a/text "reports-total"))
           (let [win (:owner @tracker/current)]
             (check "grouping options" [["Project" "Client"] ["Task" "Description"]]
                    (mapv (fn [id] (qt/items (qt/find win id))) ["report-group-primary" "report-group-secondary"])))
@@ -208,6 +212,8 @@
         (fn [] (a/click! "report-expand-p1"))
         (wait "project collapsed" (fn [] (not (a/exists? "report-detail-title"))))
         (fn [] (a/choose! "report-group-primary" 1)
+          (check "histogram follows primary grouping" "Hours by client"
+                 (qt/get (qt/find (:owner @tracker/current) "report-histogram") :title))
           (check "client grouping retains unassigned time" ["Acme" "No client" "Total   01:30:00"]
                  (mapv a/text ["report-title-c1" "report-title-none" "reports-total"]))
           (a/click! "report-expand-all"))
@@ -232,9 +238,10 @@
         (wait "project filter alone" (fn [] (= "Total   00:30:00" (a/text "reports-total"))))
         (fn [] (a/choose! "report-project" 0))
         (wait "filters cleared" (fn [] (= "Total   01:30:00" (a/text "reports-total"))))
-        (fn [] (pick-range! :last-month)
-          (qt/set! (qt/find (:owner @tracker/current) "report-tabs") :current-index 0)
-          (check "Statistics uses the Work items range" "Total   00:00:00" (a/text "week-total")))
+        (fn [] (pick-range! :last-month))
+        (wait "range changes clear the list"
+              (fn [] (and (= "Total   00:00:00" (a/text "reports-total"))
+                          (not (a/exists? "report-title-c1")))))
         (fn [] (a/click! "show-projects") (a/click! "project-p1"))
         (wait "project tasks" (fn [] (a/exists? "project-task-t1")))
         (fn [] (check "project task names" ["Design" "Build"] (mapv a/text ["project-task-t1" "project-task-t2"]))

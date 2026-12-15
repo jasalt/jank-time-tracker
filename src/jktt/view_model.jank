@@ -241,8 +241,15 @@
                    labelled))
         (conj {:key nil :label no-project}))))
 
+(defn- report-buckets [zone range groups]
+  (mapv (fn [{a :start b :end :as bucket}]
+          (let [overlap #(max 0 (- (min b (:to %)) (max a (:from %))))
+                segments (mapv (fn [{:keys [items]}] (reduce + 0 (map overlap items))) groups)]
+            (assoc (dissoc bucket :start :end) :segments segments :ms (reduce + 0 segments))))
+        (buckets zone range)))
+
 (defn report-list
-  "Summarize clipped time by project or client, then by description or task.
+  "Build histogram buckets and list groups from the same clipped, filtered time.
   `filters` is {:project key :client key}; a missing or :all key keeps everything.
   Group identities are separate from display labels, which need not be unique."
   [{:keys [projects] :as snapshot} now zone range entry-tasks primary secondary filters]
@@ -255,18 +262,20 @@
                          description (when-not (str/blank? (:description entry)) (:description entry))]
                    :when (and (let [k (get filters :project :all)] (or (= :all k) (= k pid)))
                               (let [k (get filters :client :all)] (or (= :all k) (= k (:key client)))))]
-               {:ms ms
+               {:ms ms :from (:from entry) :to (:to entry)
                 :project {:key pid :label (or name (entry-context [] entry)) :color color}
                 :client client
                 :task {:key (when tid [pid tid])
                        :label (if tid (or (get-in entry-tasks [pid tid]) (str "Task " (short-id tid))) no-task)}
-                :description {:key description :label (entry-title entry)}})]
-    {:total (reduce + 0 (map :ms rows))
+                :description {:key description :label (entry-title entry)}})
+        groups (report-groups primary rows)]
+    {:total (reduce + 0 (map :ms groups))
+     :days (report-buckets zone range groups)
      :groups (mapv (fn [{:keys [items] :as group}]
                      (-> group
                          (dissoc :items)
                          (assoc :children (mapv #(dissoc % :items) (report-groups secondary items)))))
-                   (report-groups primary rows))}))
+                   groups)}))
 
 (defn report-text
   "Two-column plain text for pasting, including collapsed subtotals."
@@ -280,28 +289,6 @@
                                       (map #(row "  " (:label %) (:ms %)) children)))
                               groups)
                       [(row "" "Total" total)]))))
-
-(defn period-stats
-  "Time tracked in resolved `range` (see resolve-range). Entries and the
-  running timer are clipped to the range and at `now`. :days holds one
-  bucket per day, or per month for ranges longer than 62 days."
-  [{:keys [projects] :as snapshot} now zone range]
-  (let [project-map (into {} (map (juxt :id identity) projects))
-        rows (for [{:keys [from to project-id] :as e} (clipped-entries snapshot now zone range)
-                   :let [project (project-map project-id) client (:client-name project)]]
-               {:from from :to to :ms (- to from)
-                :client (if (str/blank? client) "No client" client)
-                :project (or (:name project) (entry-context [] e)) :title (entry-title e)})
-        total (fn [items] (reduce + 0 (map :ms items)))
-        groups (sort-by first (group-by :client rows))]
-    {:total (total rows)
-     :days (mapv (fn [{a :start b :end :as bucket}]
-                   (let [overlap #(max 0 (- (min b (:to %)) (max a (:from %))))
-                         segments (mapv (fn [[_ items]] (reduce + 0 (map overlap items))) groups)]
-                     (assoc (dissoc bucket :start :end) :segments segments :ms (reduce + 0 segments))))
-                 (buckets zone range))
-     :clients (mapv (fn [[client items]] {:client client :ms (total items) :items items})
-                    groups)}))
 
 (defn controls
   "What the view enables. While busy everything is off; saving needs a running

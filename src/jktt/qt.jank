@@ -274,25 +274,15 @@
         selection (atom {:preset :this-week})
         today #(chrono/local-date zone (now))
         selected-range #(vm/resolve-range @selection (today))
-        stats (statistics/mount! ctx target-ms selected-range)
-        work (reports/mount! ctx selected-range)
+        report (reports/mount! ctx selected-range target-ms)
         {:keys [root ids]}
         (ui/build [:QWidget {:layout [:vbox {:margins 0}]}
                    [:QWidget {:id :bar :layout [:hbox {:margins 0}]}
-                    [:QWidget {:stretch 1}]]
-                   [:QTabWidget {:id :tabs :object-name "report-tabs" :stretch 1}]])
-        tabs (:tabs ids)
-        refresh! (fn []
-                   (when (qt/get root :visible)
-                     ((:refresh! (if (= 0 (qt/get tabs :current-index)) stats work)))))
+                    [:QWidget {:stretch 1}]]])
+        refresh! (fn [] (when (qt/get root :visible) ((:refresh! report))))
         picker (range-picker/mount! owner selection today refresh!)]
     (qt/add! (:bar ids) (:root picker))
-    (native/with [tab-widget QTabWidget tabs overview QWidget (:root stats)
-                  items QWidget (:root work)]
-                 (cpp/.addTab tab-widget overview (cpp/jqt.conv.to_qstring "Statistics"))
-                 (cpp/.addTab tab-widget items (cpp/jqt.conv.to_qstring "Work items"))
-                 nil)
-    (qt/on! tabs :current-changed (fn [_] (refresh!)))
+    (qt/add! root (:root report) {:stretch 1})
     {:root root
      ;; Presets follow the date, so midnight moves the button's text too.
      :refresh! (fn [] ((:sync! picker)) (refresh!))

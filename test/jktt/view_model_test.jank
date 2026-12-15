@@ -92,7 +92,7 @@
   (is (= 214 (vm/plot-y 400 372 36000000 18000000)))
   (is (= 28 (vm/plot-y 1000 972 36000000 36000000)) "tall windows stay in range"))
 
-(deftest period-stats
+(deftest report-histogram
   ;; UTC+2: Monday starts Sunday at 22:00 UTC. Split a second entry
   ;; across Tuesday midnight and count the running timer through now.
   (let [at chrono/parse-timestamp
@@ -102,16 +102,19 @@
                   :running {:start (at "2026-03-31T08:00:00Z")}}
         now (at "2026-03-31T09:00:00Z")
         zone {:offset 7200}
-        stats #(vm/period-stats snapshot now zone (range %))
+        stats #(vm/report-list snapshot now zone (range %) {} :client :description {})
         report (stats :this-week)]
     (is (= [3600000 7200000 0 0 0 0 0] (mapv :ms (:days report))))
-    (is (= [["Acme" 7200000] ["No client" 3600000]] (mapv (juxt :client :ms) (:clients report))))
+    (is (= [["Acme" 7200000] ["No client" 3600000]] (mapv (juxt :label :ms) (:groups report))))
     (is (= [[3600000 0] [3600000 3600000]] (mapv :segments (take 2 (:days report)))))
     (is (= 10800000 (:total report)))
     (let [last-week (stats :last-week)]
       (is (= [0 0 0 0 0 0 3600000] (mapv :ms (:days last-week))))
-      (is (= [["Acme" 3600000]] (mapv (juxt :client :ms) (:clients last-week))))
+      (is (= [["Acme" 3600000]] (mapv (juxt :label :ms) (:groups last-week))))
       (is (= 3600000 (:total last-week))))
+    (let [filtered (vm/report-list snapshot now zone (range :this-week) {} :project :description {:client "Acme"})]
+      (is (= [[3600000] [3600000]] (mapv :segments (take 2 (:days filtered)))))
+      (is (= (:total filtered) (reduce + (map :ms (:days filtered))))))
     (let [this-month (stats :this-month)
           last-month (stats :last-month)]
       (is (= 31 (count (:days this-month))))
@@ -120,7 +123,8 @@
       (is (= 14400000 (:total this-month)))
       (is (= 28 (count (:days last-month))))
       (is (= 0 (:total last-month))))
-    (let [custom (vm/period-stats snapshot now zone (vm/resolve-range {:from [2026 3 30] :to [2026 3 31]} nil))
+    (let [custom (vm/report-list snapshot now zone (vm/resolve-range {:from [2026 3 30] :to [2026 3 31]} nil)
+                                 {} :client :description {})
           year (stats :this-year)]
       (is (= [3600000 7200000] (mapv :ms (:days custom))) "custom dates are inclusive")
       (is (= ["Jan" "Feb" "Mar" "Apr"] (mapv :short (take 4 (:days year)))) "long ranges use months")

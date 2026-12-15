@@ -3,7 +3,9 @@
   (:require [cljn-qt.core :as qt]
             [cljn-qt.ui :as ui]
             [cljn-qt.native :as native]
+            [jktt.chart :as chart]
             [jktt.chrono :as chrono]
+            [jktt.statistics :as statistics]
             [jktt.view-model :as vm])
   (:include "cljn_qt/typed.hpp" "QApplication" "QClipboard"))
 
@@ -60,13 +62,14 @@
                  :alignment #{:align-center}}])
      [:QWidget {:key :spacer :stretch 1}]]))
 
-(defn mount! [{:keys [svc state]} selected-range]
+(defn mount! [{:keys [svc state]} selected-range target-ms]
   (let [{:keys [zone now]} (:clock svc)
         grouping (atom [:project :description])
         expanded (atom #{})
         options (atom {})
         filters (atom {:project :all :client :all})
-        report (atom {:total 0 :groups []})
+        report (atom nil)
+        plot (statistics/mount!)
         rows (ui/mount! nil #(list-view (:groups @report) expanded) {:watch [expanded]})
         {:keys [root ids]}
         (ui/build [:QWidget {:layout [:vbox {:margins 0 :spacing 1}]}
@@ -87,7 +90,8 @@
                     [:QLabel {:id :total :object-name "reports-total" :text "Total   00:00:00"}]
                     [:QPushButton {:id :copy :object-name "report-copy" :text "Copy report" :enabled false
                                    :tool-tip "Copy all rows in this report, including collapsed groups"}]]
-                   [:QScrollArea {:id :area :widget-resizable true :stretch 1}]])
+                   [:QWidget {:id :body :object-name "report-body" :stretch 1 :layout [:vbox {:margins 0}]}]])
+        area (qt/make :QScrollArea {:object-name "report-list" :widget-resizable true})
         refresh! (fn []
                    (let [{:keys [snapshot entry-tasks]} @state
                          choices {:project (vm/report-project-options (:projects snapshot))
@@ -101,12 +105,20 @@
                          (swap! options assoc dimension choice)
                          (qt/set-items! (get ids dimension) (mapv :label choice))
                          (qt/set! (get ids dimension) :current-index (or i 0))))
-                     (let [next (vm/report-list snapshot (now) zone (selected-range) entry-tasks
-                                                primary secondary @filters)]
+                     (let [next (-> (vm/report-list snapshot (now) zone (selected-range) entry-tasks
+                                                    primary secondary @filters)
+                                    (update :groups (fn [groups]
+                                                      (mapv (fn [i group]
+                                                              (update group :color
+                                                                      (fn [c] (if (re-matches #"#[0-9a-fA-F]{6}" (or c ""))
+                                                                                c (chart/color i)))))
+                                                            (range) groups)))
+                                    (assoc :primary primary :target (target-ms)))]
                        (when (not= next @report)
                          (reset! report next)
                          (qt/set! (:total ids) :text (str "Total   " (chrono/format-clock (:total next))))
                          (qt/set! (:copy ids) :enabled (boolean (seq (:groups next))))
+                         ((:refresh! plot) next)
                          (ui/render! rows)))))
         change! (fn [dimension options]
                   (fn [i]
@@ -115,8 +127,10 @@
                         (swap! grouping assoc dimension choice)
                         (when (= dimension 0) (reset! expanded #{}))
                         (refresh!)))))]
-    (native/with [area QScrollArea (:area ids) contents QWidget (ui/root rows)]
-                 (cpp/.setWidget area contents) nil)
+    (qt/add! (:body ids) (:root plot) {:stretch 1})
+    (qt/add! (:body ids) area {:stretch 2})
+    (native/with [scroll QScrollArea area contents QWidget (ui/root rows)]
+                 (cpp/.setWidget scroll contents) nil)
     (qt/on! (:primary ids) :current-index-changed (change! 0 [:project :client]))
     (qt/on! (:secondary ids) :current-index-changed (change! 1 [:task :description]))
     (doseq [dimension [:project :client]]

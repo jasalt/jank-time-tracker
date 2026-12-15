@@ -1,84 +1,28 @@
 (ns jktt.statistics
-  "Daily chart and expandable client breakdown."
-  (:require [clojure.string :as str]
-            [cljn-qt.core :as qt]
+  "Histogram for the filtered Reports time buckets."
+  (:require [cljn-qt.core :as qt]
             [cljn-qt.ui :as ui]
-            [cljn-qt.native :as native]
-            [jktt.chart :as chart]
-            [jktt.chrono :as chrono]
-            [jktt.view-model :as vm])
-  (:include "cljn_qt/typed.hpp"))
+            [jktt.chart :as chart]))
 
-(defn- chart! [ids {:keys [total days target]}]
-  (qt/set! (:total ids) :text (str "Total   " (chrono/format-clock total)))
-  (qt/set! (:goal ids) :text (if target (str "Daily target   " (chart/hours target)) ""))
-  ;; Day buckets carry :weekday; long ranges are bucketed by month.
-  (let [daily? (contains? (first days) :weekday)
-        week? (and daily? (<= (count days) 7))
-        labels (when week? (mapv #(str (chart/days (:weekday %)) "  " (:date %)) days))
-        short-labels (cond week? (mapv #(chart/days (:weekday %)) days)
-                           daily? (mapv #(str (:day %)) days)
-                           :else (mapv :short days))]
-    (chart/display! (:plot ids) {:segments (mapv :segments days) :target (when daily? target)
-                                 :labels labels :short-labels short-labels})))
-
-(defn- breakdown [clients expanded toggle! zone range]
-  [:QWidget {:layout :vbox}
-   (if (seq clients)
-     (for [[i {:keys [client ms items]}] (map-indexed vector clients)]
-       (let [open? (contains? expanded client)]
-         [:QWidget {:key client :layout [:vbox {:margins 0}]}
-          [:QWidget {:layout [:hbox {:margins 0}]}
-           [:QPushButton {:text (if open? "▾" "▸") :maximum-width 32 :accessible-name client
-                          :object-name (str "expand-" client)
-                          :on {:clicked #(toggle! client)}}]
-           [:QLabel {:text-format :rich-text :text (str "<span style='color:" (chart/color i) "'>■</span>")}]
-           [:QLabel {:text client :text-format :plain-text :stretch 1}]
-           [:QLabel {:text (chrono/format-clock ms)}]]
-          (when open?
-            [:QWidget {:object-name (str "details-" client) :layout [:vbox {:margins [38 2 0 2]}]}
-             (for [{:keys [from project title ms]} items]
-               [:QWidget {:layout [:hbox {:margins 0}]}
-                [:QLabel {:text (subs (chrono/format-minutes zone from) 5)}]
-                [:QLabel {:text (str project "  ·  " title) :text-format :plain-text
-                          :word-wrap true :stretch 1}]
-                [:QLabel {:text (chrono/format-clock ms)}]])])]))
-     [:QLabel {:text (if (:preset range)
-                       (str "No time tracked " (str/lower-case (:label range)) ".")
-                       (str "No time tracked " (vm/range-text range) "."))
-               :alignment #{:align-center}}])
-   [:QWidget {:stretch 1}]])
-
-(defn mount! [{:keys [svc state]} target-ms selected-range]
-  (let [{:keys [zone now]} (:clock svc)
-        read-report (fn []
-                      (let [range (selected-range)]
-                        (assoc (vm/period-stats (:snapshot @state) (now) zone range)
-                               :target (target-ms) :range range)))
-        report (atom (read-report))
-        expanded (atom #{})
-        toggle! (fn [client]
-                  (swap! expanded (fn [s] (if (s client) (disj s client) (conj s client)))))
-        rows (ui/mount! nil #(breakdown (:clients @report) @expanded toggle! zone
-                                        (:range @report))
-                        {:watch [expanded]})
-        {:keys [root ids]} (ui/build [:QWidget {:layout [:vbox {:margins 0}]}
-                                      [:QGroupBox {:title "Daily hours by client" :layout :vbox :stretch 1}
-                                       [:QWidget {:layout [:hbox {:margins 0}]}
-                                        [:QLabel {:id :total :object-name "week-total" :stretch 1}]
-                                        [:QLabel {:id :goal :object-name "week-goal"}]]
-                                       [:JkttWeeklyChart {:id :plot :object-name "week-chart" :stretch 1
-                                                          :minimum-width 420 :minimum-height 185}]]
-                                      [:QGroupBox {:title "By client" :layout :vbox :stretch 1}
-                                       [:QScrollArea {:id :area :widget-resizable true}]]])]
-    (chart! ids @report)
-    (native/with [area QScrollArea (:area ids) contents QWidget (ui/root rows)]
-                 (cpp/.setWidget area contents) nil)
-    (let [refresh! (fn []
-                     (let [next (read-report)]
-                       (when (not= next @report)
-                         (reset! report next)
-                         (chart! ids next)
-                         (ui/render! rows))))]
-      {:root root
-       :refresh! refresh!})))
+(defn mount! []
+  (let [{:keys [root ids]}
+        (ui/build [:QGroupBox {:id :chart :object-name "report-histogram" :title "Hours by project"
+                              :layout :vbox}
+                   [:QLabel {:id :goal :object-name "week-goal" :visible false}]
+                   [:JkttWeeklyChart {:id :plot :object-name "week-chart" :stretch 1
+                                      :minimum-height 100}]])]
+    {:root root
+     :refresh! (fn [{:keys [days groups primary target]}]
+                 (qt/set! (:chart ids) :title (if (= primary :client) "Hours by client" "Hours by project"))
+                 (qt/set! (:goal ids) :text (if target (str "Daily target   " (chart/hours target)) ""))
+                 (qt/set! (:goal ids) :visible (some? target))
+                 ;; Day buckets carry :weekday; long ranges are bucketed by month.
+                 (let [daily? (contains? (first days) :weekday)
+                       week? (and daily? (<= (count days) 7))
+                       labels (when week? (mapv #(str (chart/days (:weekday %)) "  " (:date %)) days))
+                       short-labels (cond week? (mapv #(chart/days (:weekday %)) days)
+                                          daily? (mapv #(str (:day %)) days)
+                                          :else (mapv :short days))]
+                   (chart/display! (:plot ids) {:segments (mapv :segments days) :colors (mapv :color groups)
+                                                :target (when daily? target)
+                                                :labels labels :short-labels short-labels})))}))
