@@ -527,15 +527,17 @@
         (wait "the stop after rebuild" (status-is "Stopping timer complete."))
         (fn [] (swap! state assoc :entries
                       {"a" early "b" (assoc early :id "b" :start (at "2026-01-02T09:30:00Z")
-                                            :end (at "2026-01-02T10:00:00Z"))})
+                                            :end (at "2026-01-02T10:00:00Z"))
+                       "solo" (assoc early :id "solo" :description "Standalone" :project-id "p2" :task-id nil
+                                     :start (at "2026-01-02T07:30:00Z") :end (at "2026-01-02T07:45:00Z"))})
           (a/click! "refresh"))
         (wait "collapsed daily group" (fn [] (a/exists? "expand-entry-b")))
-        (fn [] (check "group count, range and sum exclude the gap" ["2" "08:00:00   –   10:00:00" "01:30:00" false false]
-                      [(a/text "expand-entry-b") (a/text "times-group-b") (a/text "duration-group-b")
-                       (a/exists? "start-group-b") (a/exists? "title-a")])
+        (fn [] (check "group count, range and sum exclude the gap" ["2" "08:00:00" "10:00:00" "01:30:00" "QLabel" false]
+                      [(a/text "expand-entry-b") (a/text "start-group-b") (a/text "end-group-b") (a/text "duration-group-b")
+                       (:class (qt/info (qt/find (:owner @tracker/current) "start-group-b"))) (a/exists? "title-a")])
           (a/type! "description" "Project creation draft") (a/click! "expand-entry-b"))
         (wait "expanded children" (fn [] (a/exists? "start-a")))
-        (fn [] (check "individual times and unchanged day total" ["08:00:00" "09:30:00" "Total   01:30:00"]
+        (fn [] (check "individual times and unchanged day total" ["08:00:00" "09:30:00" "Total   01:45:00"]
                       (mapv a/text ["start-a" "start-b" "total-2026-01-02"]))
           (let [win (:owner @tracker/current)
                 geometry (fn [id] (qt/get (qt/find win id) :geometry))
@@ -544,7 +546,12 @@
                                         action (geometry (str "continue-" id))
                                         right (+ (:x duration) (:width duration))]
                                     [right (:x action)]))
-                                ["group-b" "a" "b"])]
+                                ["group-b" "a" "b" "solo"])]
+            (check "project/task, start and end columns align across rows" 1
+                   (count (set (for [id ["group-b" "a" "b" "solo"]]
+                                 (let [x (fn [col] (:x (geometry (str col "-" id))))
+                                       times (x "times")]
+                                   [(x "context") (+ times (x "start")) (+ times (x "end"))])))))
             (check "duration right edges and Continue positions align across rows"
                    1 (count (set positions)))
             (check "duration-to-Continue gap" 6 (apply - (reverse (first positions)))))
