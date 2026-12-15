@@ -104,15 +104,20 @@
           (let [win (:owner @tracker/current)]
             (check "row icons" [true true] (mapv (fn [id] (icons/icon? (qt/find win id))) ["continue-a" "more-a"]))
             (qt/set! win :size {:width 660 :height 720})))
-        (wait "ticker below selectors when times are hidden"
+        (wait "ticker moves beside controls with project info, before entry times appear"
               (fn [] (let [win (:owner @tracker/current)
                            selectors (qt/get (qt/find win "tracker-selectors") :geometry)
                            ticker (qt/get (qt/find win "elapsed") :geometry)]
-                       (and (not (times-visible? "a"))
-                            (>= (:y ticker) (+ (:y selectors) (:height selectors)))))))
+                       (and (a/exists? "context-a") (not (times-visible? "a"))
+                            (>= (:x ticker) (+ (:x selectors) (:width selectors)))
+                            (< (:y ticker) (+ (:y selectors) (:height selectors)))))))
         (fn [] (qt/set! (:owner @tracker/current) :size {:width 300 :height 720}))
-        (wait "project and client info hides when it does not fit"
-              (fn [] (not (a/exists? "context-a"))))
+        (wait "project and client info hides and ticker moves below selectors"
+              (fn [] (let [win (:owner @tracker/current)
+                           selectors (qt/get (qt/find win "tracker-selectors") :geometry)
+                           ticker (qt/get (qt/find win "elapsed") :geometry)]
+                       (and (not (a/exists? "context-a"))
+                            (>= (:y ticker) (+ (:y selectors) (:height selectors)))))))
         (fn [] (let [win (:owner @tracker/current)]
                  (check "window narrows below 500px" true (< (:width (qt/get win :size)) 500))
                  (let [project (qt/get (qt/find win "tracker-project-group") :geometry)
@@ -424,16 +429,20 @@
           (a/type! "description" "Unsaved draft")
           (let [win (:owner @tracker/current)
                 geometry (fn [id] (qt/get (qt/find win id) :geometry))
+                description (geometry "tracker-description-row")
                 selectors (geometry "tracker-selectors")
                 ticker (geometry "elapsed")
                 {:keys [x y width height]} (geometry "tracking-since")
                 text-width (fn [id] (:width (qt/get (qt/find win id) :size-hint)))]
-            (check "ticker shares the wide row to the right of the selectors" true
-                   (and (= (:y selectors) (:y ticker))
-                        (>= (:x ticker) (+ (:x selectors) (:width selectors)))))
+            (check "ticker spans the description and selector rows on the right" true
+                   (every? (fn [row]
+                             (and (>= (:x ticker) (+ (:x row) (:width row)))
+                                  (< (:y ticker) (+ (:y row) (:height row)))
+                                  (> (+ (:y ticker) (:height ticker)) (:y row))))
+                           [description selectors]))
             (check "wide ticker only reserves room for its text and padding"
                    (+ 16 (max (text-width "elapsed-time") (text-width "tracking-since"))) (:width ticker))
-            (check "ticker shows its start time" "Tracking since 10:00" (a/text "tracking-since"))
+            (check "ticker shows its start time" "Tracking since 10:00:00" (a/text "tracking-since"))
             (qt-test/press! (qt/find win "elapsed") (+ x (quot width 2)) (+ y (quot height 2)) :left)))
         (wait "clicking the ticker caption opens the start time popup"
               (fn [] (qt/get (qt/find (:owner @tracker/current) "timer-start-popup") :visible)))
@@ -441,14 +450,14 @@
           (a/type! "timer-start-time" "11:00")
           (qt-test/key! (qt/find (:owner @tracker/current) "timer-start-time") :return))
         (wait "future start rejected" (fn [] (= "Start time must not be in the future." (a/text "timer-start-error"))))
-        (fn [] (a/type! "timer-start-time" "09:55")
+        (fn [] (a/type! "timer-start-time" "09:55:12")
           (qt-test/key! (qt/find (:owner @tracker/current) "timer-start-time") :return))
         (wait "Enter saves the timer start" (status-is "Saving start time complete."))
         (fn [] (check "start edit keeps the timer running and draft unsaved"
-                      [(at "2026-01-02T09:55:00Z") "GUI work, revised" "Unsaved draft" "00:05:00" "Stop"]
+                      [(at "2026-01-02T09:55:12Z") "GUI work, revised" "Unsaved draft" "00:04:48" "Stop"]
                       [(:start (running state)) (:description (running state)) (a/text "description")
                        (a/text "elapsed-time") (a/text "start-stop")])
-          (check "caption follows the edited start" "Tracking since 09:55" (a/text "tracking-since"))
+          (check "caption follows the edited start" "Tracking since 09:55:12" (a/text "tracking-since"))
           (a/click! "elapsed"))
         (wait "reopen the start popup"
               (fn [] (qt/get (qt/find (:owner @tracker/current) "timer-start-popup") :visible)))
@@ -456,7 +465,7 @@
           (qt-test/key! (qt/find (:owner @tracker/current) "timer-start-time") :escape))
         (wait "Escape closes the start popup"
               (fn [] (not (qt/get (qt/find (:owner @tracker/current) "timer-start-popup") :visible))))
-        (fn [] (check "Escape did not save the start time" (at "2026-01-02T09:55:00Z") (:start (running state)))
+        (fn [] (check "Escape did not save the start time" (at "2026-01-02T09:55:12Z") (:start (running state)))
           (a/type! "description" "GUI work, revised"))
 
         (wait "save hidden after reverting edits"
