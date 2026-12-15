@@ -2,18 +2,22 @@
   "Histogram for the filtered Reports time buckets."
   (:require [cljn-qt.core :as qt]
             [cljn-qt.ui :as ui]
-            [jktt.chart :as chart]))
+            [jktt.chart :as chart]
+            [jktt.chrono :as chrono]))
 
 (defn mount! []
   (let [{:keys [root ids]}
-        (ui/build [:QGroupBox {:id :chart :object-name "report-histogram" :title "Hours by project"
-                              :layout :vbox}
+        (ui/build [:QGroupBox {:object-name "report-histogram" :layout :vbox}
+                   [:QWidget {:object-name "report-histogram-heading" :layout [:hbox {:margins 0}]}
+                    [:QLabel {:id :heading :object-name "report-histogram-title" :text "Hours by project" :stretch 1}]
+                    [:QLabel {:id :total :object-name "reports-total" :text "Total   00:00:00"}]]
                    [:QLabel {:id :goal :object-name "week-goal" :visible false}]
                    [:JkttWeeklyChart {:id :plot :object-name "week-chart" :stretch 1
                                       :minimum-height 100}]])]
     {:root root
-     :refresh! (fn [{:keys [days groups primary target]}]
-                 (qt/set! (:chart ids) :title (if (= primary :client) "Hours by client" "Hours by project"))
+     :refresh! (fn [{:keys [days groups primary target total]}]
+                 (qt/set! (:heading ids) :text (if (= primary :client) "Hours by client" "Hours by project"))
+                 (qt/set! (:total ids) :text (str "Total   " (chrono/format-clock total)))
                  (qt/set! (:goal ids) :text (if target (str "Daily target   " (chart/hours target)) ""))
                  (qt/set! (:goal ids) :visible (some? target))
                  ;; Day buckets carry :weekday; long ranges are bucketed by month.

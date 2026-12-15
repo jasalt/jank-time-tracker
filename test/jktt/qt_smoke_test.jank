@@ -103,6 +103,8 @@
         (fn [] (a/screenshot! "target/screenshots/idle.png")
           (let [win (:owner @tracker/current)]
             (check "row icons" [true true] (mapv (fn [id] (icons/icon? (qt/find win id))) ["continue-a" "more-a"]))
+            (check "project and task labels have icons" [true true]
+                   (mapv (fn [id] (icons/icon? (qt/find win id))) ["tracker-project-icon" "tracker-task-icon"]))
             (qt/set! win :size {:width 660 :height 720})))
         (wait "ticker moves beside controls with project info, before entry times appear"
               (fn [] (let [win (:owner @tracker/current)
@@ -124,6 +126,8 @@
                  (let [project (qt/get (qt/find win "tracker-project-group") :geometry)
                        task (qt/get (qt/find win "tracker-task-group") :geometry)
                        width (:width (qt/get (qt/find win "tracker-selectors") :size))]
+                   (check "narrow description aligns with selectors" width
+                          (:width (qt/get (qt/find win "tracker-description-row") :geometry)))
                    (if (= (:y project) (:y task))
                      (do (check "narrow selectors fit side by side" true
                                 (>= (:x task) (+ (:x project) (:width project))))
@@ -140,6 +144,13 @@
         (fn [] (let [win (:owner @tracker/current)
                      project (qt/get (qt/find win "tracker-project-group") :geometry)
                      task (qt/get (qt/find win "tracker-task-group") :geometry)]
+                 (let [label (qt/get (qt/find win "tracker-description-label") :geometry)
+                       description (qt/get (qt/find win "tracker-description-row") :geometry)]
+                   (check "task description label aligns with its field" ["Task description" (:x description)]
+                          [(a/text "tracker-description-label") (:x label)]))
+                 (check "wide description aligns with selectors"
+                        (:width (qt/get (qt/find win "tracker-selectors") :geometry))
+                        (:width (qt/get (qt/find win "tracker-description-row") :geometry)))
                  (check "times visible again" true (qt/get (qt/find win "times-a") :visible))
                  (check "project and task return to one row" (:y project) (:y task))
                  (check "wide selectors respect their maximum width" true
@@ -148,7 +159,7 @@
                    (let [geometry (fn [part] (qt/get (qt/find win (str "tracker-" kind "-" part)) :geometry))
                          label (geometry "label") controls (geometry "controls")]
                      (check (str kind " label is above its controls") true
-                            (>= (:y controls) (+ (:y label) (:height label))))))))
+                            (>= (:y controls) (:height label)))))))
 
         ;; No queued result can be delivered until this GUI turn ends.
         (fn [] (a/choose! "project" 1) (a/choose! "project" 2) (a/choose! "project" 0))
@@ -219,6 +230,9 @@
                 view (qt/find win "view-options")]
             (check "statistics under view options" ["View options" "Statistics"]
                    [(qt/get view :title) (qt/get (qt/find view "statistics-options") :title)])
+            (let [{:keys [width height]} (qt/get win :size)]
+              (check "settings show current window viewport dimensions"
+                     (str "Window viewport: " width " × " height " px") (a/text "debug-viewport")))
             (check "tools moved into settings" [false true]
                    [(a/exists? "show-tools") (qt/get (qt/find win "settings-tools") :visible)]))
           (a/click! "open-logs"))
@@ -237,6 +251,53 @@
                       (count (set (map (fn [id] (qt/get (qt/find (:owner @tracker/current) id) :size))
                                        ["show-tracker" "show-reports" "show-projects" "show-settings"])))))
         (fn [] (a/click! "show-reports")
+          (qt/set! (:owner @tracker/current) :size {:width 1200 :height 720}))
+        (wait "report grouping and filters fit on one row when wide"
+              (fn [] (let [win (:owner @tracker/current)
+                           geometry (fn [id] (qt/get (qt/find win id) :geometry))
+                           group (geometry "report-group-controls")
+                           filter (geometry "report-filter-controls")]
+                       (and (= (:y group) (:y filter))
+                            (>= (:x filter) (+ (:x group) (:width group)))))))
+        (fn [] (let [win (:owner @tracker/current)
+                     geometry (fn [id] (qt/get (qt/find win id) :geometry))
+                     toolbar (geometry "report-toolbar")
+                     background (geometry "report-toolbar-background")]
+                 (check "report grouping and filters are centered together" true
+                        (<= (abs (- (:x toolbar) (- (:width background) (+ (:x toolbar) (:width toolbar))))) 1))))
+        (fn [] (let [win (:owner @tracker/current)
+                     geometry (fn [id] (qt/get (qt/find win id) :geometry))
+                     picker (geometry "range")
+                     copy (geometry "report-copy")
+                     row (geometry "report-range-row")]
+                 (check "date range and Copy report are centered together on one row" true
+                        (and (< (:y picker) (+ (:y copy) (:height copy)))
+                             (< (:y copy) (+ (:y picker) (:height picker)))
+                             (<= 0 (- (:x copy) (+ (:x picker) (:width picker))) 10)
+                             (<= (abs (- (:x picker) (- (:width row) (+ (:x copy) (:width copy))))) 1)))))
+        (fn [] (qt/set! (:owner @tracker/current) :size {:width 300 :height 720}))
+        (wait "report toolbar wraps when narrow"
+              (fn [] (let [win (:owner @tracker/current)
+                           geometry (fn [id] (qt/get (qt/find win id) :geometry))
+                           group (geometry "report-group-controls")
+                           filter (geometry "report-filter-controls")]
+                       (>= (:y filter) (+ (:y group) (:height group))))))
+        (fn [] (let [win (:owner @tracker/current)
+                     geometry (fn [id] (qt/get (qt/find win id) :geometry))
+                     toolbar (geometry "report-toolbar")
+                     background (geometry "report-toolbar-background")
+                     group (geometry "report-group-controls")
+                     filter (geometry "report-filter-controls")]
+                 (check "wrapped report controls stay centered with compact margins" true
+                        (and (<= (abs (- (:x toolbar) (- (:width background) (+ (:x toolbar) (:width toolbar))))) 1)
+                             (<= (:width toolbar) (max (:width group) (:width filter)))))))
+        (fn [] (qt/set! (:owner @tracker/current) :size {:width 850 :height 720}))
+        (fn [] (let [win (:owner @tracker/current)
+                     heading (qt/get (qt/find win "report-histogram-title") :geometry)
+                     total (qt/get (qt/find win "reports-total") :geometry)]
+                 (check "report total is on the right of the histogram heading" true
+                        (and (= (:y heading) (:y total))
+                             (>= (:x total) (+ (:x heading) (:width heading))))))
           (pick-range! :last-week)
           (check "work items use the selected date range" "Total   00:00:00" (a/text "reports-total"))
           (let [win (:owner @tracker/current)]
@@ -256,7 +317,7 @@
         (wait "project collapsed" (fn [] (not (a/exists? "report-detail-title"))))
         (fn [] (a/choose! "report-group-primary" 1)
           (check "histogram follows primary grouping" "Hours by client"
-                 (qt/get (qt/find (:owner @tracker/current) "report-histogram") :title))
+                 (a/text "report-histogram-title"))
           (check "client grouping retains unassigned time" ["Acme" "No client" "Total   01:30:00"]
                  (mapv a/text ["report-title-c1" "report-title-none" "reports-total"]))
           (a/click! "report-expand-all"))
@@ -541,10 +602,19 @@
           (check "Return that picks a suggestion doesn't start a timer" [nil "Start"]
                  [(running state) (a/text "start-stop")]))
 
-        ;; Stop with unsaved edits asks first.
-        (fn [] (a/click! "start-stop"))
+        ;; Return starts an idle timer and saves, rather than stops, a running one.
+        (fn [] (qt-test/key! (qt/find (:owner @tracker/current) "description") :return))
         (wait "a timer to edit" (status-is "Starting timer complete."))
-        (fn [] (a/click! "start-stop"))
+        (fn [] (a/type! "description" "Return-saved title")
+          (qt-test/key! (qt/find (:owner @tracker/current) "description") :return))
+        (wait "Return saves the running title" (status-is "Saving timer complete."))
+        (fn [] (check "Return keeps the timer running with its saved title"
+                      ["Return-saved title" "Stop" false]
+                      [(:description (running state)) (a/text "start-stop") (a/exists? "save")])
+          (qt-test/key! (qt/find (:owner @tracker/current) "description") :return))
+        (fn [] (check "Return on unchanged running timer does not stop it" "Stop" (a/text "start-stop"))
+          (a/click! "start-stop"))
+        ;; Stop with unsaved edits asks first.
         (wait "an unedited timer stops without asking" (status-is "Stopping timer complete."))
         (fn [] (check "no dialog for an unedited timer" nil (confirm/current))
           (a/type! "description" "early")

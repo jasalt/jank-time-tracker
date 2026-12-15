@@ -73,28 +73,35 @@
         rows (ui/mount! nil #(list-view (:groups @report) expanded) {:watch [expanded]})
         {:keys [root ids]}
         (ui/build [:QWidget {:layout [:vbox {:margins 0 :spacing 1}]}
-                   [:QWidget {:object-name "report-toolbar" :layout [:vbox {:margins [12 6 12 6] :spacing 4}]
-                              :style-sheet "QWidget#report-toolbar { background-color: palette(alternate-base); }"}
-                    [:QWidget {:layout [:hbox {:margins 0}]}
+                   [:QWidget {:id :toolbar-background :object-name "report-toolbar-background" :layout [:hbox {:margins [12 6 12 6]}]
+                              :style-sheet "QWidget#report-toolbar-background { background-color: palette(alternate-base); }"}
+                    [:QWidget {:stretch 1}]
+                    [:QWidget {:id :toolbar :object-name "report-toolbar" :stretch 1000 :layout [:flow {:margins 0 :spacing 6}]}
+                    [:QWidget {:id :group-controls :object-name "report-group-controls" :layout [:hbox {:margins 0}]}
                     [:QLabel {:text "Group by:"}]
                     [:QComboBox {:id :primary :object-name "report-group-primary"
                                  :accessible-name "Primary grouping" :items ["Project" "Client"]}]
                     [:QComboBox {:id :secondary :object-name "report-group-secondary"
                                  :accessible-name "Secondary grouping" :items ["Task" "Description"]
-                                 :current-index 1}]
-                    [:QWidget {:stretch 1}]
-                    [:QLabel {:id :total :object-name "reports-total" :text "Total   00:00:00"}]
-                    [:QPushButton {:id :copy :object-name "report-copy" :text "Copy report" :enabled false
-                                   :tool-tip "Copy all rows in this report, including collapsed groups"}]]
-                    [:QWidget {:layout [:hbox {:margins 0}]}
+                                 :current-index 1}]]
+                    [:QWidget {:id :filter-controls :object-name "report-filter-controls" :layout [:hbox {:margins 0}]}
                     [:QLabel {:text "Filter by:"}]
                     [:QComboBox {:id :project :object-name "report-project"
                                  :accessible-name "Filter by project" :items ["All projects"]}]
                     [:QComboBox {:id :client :object-name "report-client"
-                                 :accessible-name "Filter by client" :items ["All clients"]}]
-                    [:QWidget {:stretch 1}]]]
+                                 :accessible-name "Filter by client" :items ["All clients"]}]]]
+                    [:QWidget {:stretch 1}]]
                    [:QWidget {:id :body :object-name "report-body" :stretch 1 :layout [:vbox {:margins 0}]}]])
+        copy (qt/make :QPushButton {:object-name "report-copy" :text "Copy report" :enabled false
+                                   :tool-tip "Copy all rows in this report, including collapsed groups"})
         area (qt/make :QScrollArea {:object-name "report-list" :widget-resizable true})
+        size-toolbar! (fn [width]
+                        (let [group-width (:width (qt/get (:group-controls ids) :size-hint))
+                              filter-width (:width (qt/get (:filter-controls ids) :size-hint))
+                              both (+ 6 group-width filter-width)
+                              available (max 0 (- width 24))]
+                          (qt/set! (:toolbar ids) :maximum-width
+                                   (if (>= available both) both (max group-width filter-width)))))
         refresh! (fn []
                    (let [{:keys [snapshot entry-tasks]} @state
                          choices {:project (vm/report-project-options (:projects snapshot))
@@ -108,6 +115,9 @@
                          (swap! options assoc dimension choice)
                          (qt/set-items! (get ids dimension) (mapv :label choice))
                          (qt/set! (get ids dimension) :current-index (or i 0))))
+                     ;; Center the whole line when wide, or the wrapped groups
+                     ;; in a compact column when the two don't fit together.
+                     (size-toolbar! (:width (qt/get (:toolbar-background ids) :size)))
                      (let [next (-> (vm/report-list snapshot (now) zone (selected-range) entry-tasks
                                                     primary secondary @filters)
                                     (update :groups (fn [groups]
@@ -119,8 +129,7 @@
                                     (assoc :primary primary :target (target-ms)))]
                        (when (not= next @report)
                          (reset! report next)
-                         (qt/set! (:total ids) :text (str "Total   " (chrono/format-clock (:total next))))
-                         (qt/set! (:copy ids) :enabled (boolean (seq (:groups next))))
+                         (qt/set! copy :enabled (boolean (seq (:groups next))))
                          ((:refresh! plot) next)
                          (ui/render! rows)))))
         change! (fn [dimension options]
@@ -130,6 +139,8 @@
                         (swap! grouping assoc dimension choice)
                         (when (= dimension 0) (reset! expanded #{}))
                         (refresh!)))))]
+    (qt/on-event! (:toolbar-background ids) :resize
+                  (fn [{:keys [width]}] (size-toolbar! width) nil))
     (qt/add! (:body ids) (:root plot) {:stretch 1})
     (qt/add! (:body ids) area {:stretch 2})
     (native/with [scroll QScrollArea area contents QWidget (ui/root rows)]
@@ -142,6 +153,6 @@
                 (when-let [option (nth (get @options dimension) i nil)]
                   (swap! filters assoc dimension (:key option))
                   (refresh!)))))
-    (qt/on! (:copy ids) :clicked
+    (qt/on! copy :clicked
             (fn [] (cpp/.setText (cpp/QApplication.clipboard) (cpp/jqt.conv.to_qstring (vm/report-text @report))) nil))
-    {:root root :refresh! refresh!}))
+    {:root root :copy copy :refresh! refresh!}))

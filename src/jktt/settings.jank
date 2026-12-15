@@ -21,6 +21,8 @@
                                         :enabled (:enabled initial)}]
                       [:QWidget {:stretch 1}]]
                      [:QLabel {:id :error :word-wrap true :text-format :plain-text}]]]
+                   [:QGroupBox {:title "Debug info" :layout :vbox}
+                    [:QLabel {:id :viewport :object-name "debug-viewport" :text "Window viewport: —"}]]
                    (tools/view zone)
                    [:QWidget {:stretch 1}]])
         change! (fn [key value]
@@ -32,4 +34,7 @@
                                       (qt/set! (:hours ids) :enabled enabled)
                                       (change! :enabled enabled)))
     (qt/on! (:hours ids) :value-changed #(change! :hours %))
-    {:root root :target-ms (fn [] (when (:enabled @prefs) (long (* 3600000 (:hours @prefs)))))}))
+    {:root root
+     :viewport! (fn [width height]
+                  (qt/set! (:viewport ids) :text (str "Window viewport: " width " × " height " px")))
+     :target-ms (fn [] (when (:enabled @prefs) (long (* 3600000 (:hours @prefs)))))}))

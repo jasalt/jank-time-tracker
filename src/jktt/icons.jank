@@ -21,6 +21,8 @@
               [:line 2 14 2 3.5] [:line 2 6.5 14 6.5] [:line 5 2 5 5] [:line 11 2 11 5]
               [:fill] [:bar 4.5 8.5 2 1.5] [:bar 7 8.5 2 1.5] [:bar 9.5 8.5 2 1.5] [:bar 4.5 11 2 1.5]]
    :more [[:fill] [:circle 8 3 1.5] [:circle 8 8 1.5] [:circle 8 13 1.5]]
+   :task [[:stroke 1.3 true] [:line 2 2 14 2] [:line 14 2 14 14] [:line 14 14 2 14]
+          [:line 2 14 2 2] [:line 4.5 8 7 10.5] [:line 7 10.5 11.5 5.5]]
    :tracker [[:stroke 1.5 true] [:circle 8 8 6.25] [:line 8 4.5 8 8] [:line 8 8 10.5 9.5]]
    :projects [[:stroke 1.5 true] [:line 1.5 3 6 3] [:line 6 3 8 5] [:line 8 5 14.5 5]
               [:line 14.5 5 14.5 13] [:line 14.5 13 1.5 13] [:line 1.5 13 1.5 3]]
