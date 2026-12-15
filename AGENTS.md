@@ -53,8 +53,30 @@ report what you verified there and what you didn't.
 
 ## Tests
 
+- For quick layout feedback after refreshing the live tracker, use
+  `brepl -e "(require 'jktt.gui-checks) (jktt.gui-checks/check-tracker-layout!)"`.
+  Check `:ok?`; this only tests the current width. Don't rebuild the AOT smoke
+  binary after every small visual edit.
+- For full GUI feedback during development, run `./run-smoke-dev` directly.
+  No human startup, terminal session or visible fixture is needed. Allow at least
+  320 seconds for a cold run (usually about two minutes), plus queue time if
+  another run is active. Check its exit code and `assertions:` summary.
+  - The first call starts a private offscreen JIT under `target/smoke-dev/`.
+    Calls serialize, reuse the process, and run the whole scenario with fresh data.
+    It exits after 15 minutes idle and recycles before another run at 4 GiB RSS.
+    Don't stop it after each edit.
+  - Changes to `src/jktt/qt.jank` reload the view namespace; changes to
+    `test/jktt/{gui_checks,qt_smoke_test}.jank` reload checks and tests. Other
+    source or native header changes trigger a cold start. A failed run is not
+    retried silently; the next invocation starts a fresh worker.
+  - `./run-smoke-dev status` checks without starting; `stop` releases memory;
+    `restart` forces a cold run. Use `restart` after changing external libraries
+    or if you suspect stale state. See `target/smoke-dev/runner.log` for runner
+    failures. Never point the smoke scenario at the visible app's nREPL.
+  - After changes to the runner itself, also run `python3 test/smoke_dev_test.py`
+    for the isolated lifecycle tests (no Qt or JIT startup).
 - `./run-tests`: unit tests, headless.
 - `./run-smoke`: GUI scenario on the fake backend. Two intentional `threw` lines
   are expected.
 
-Run both before committing.
+Run `./run-tests` and the default `./run-smoke` before committing.

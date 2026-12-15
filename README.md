@@ -34,6 +34,7 @@ and use the same configuration.
 | `./build.sh cli` / `./build.sh qt` | only one of them |
 | `./run-tests` | unit, contract and CLI tests under the JIT; no network or display |
 | `./run-smoke` | drives the real window over a fake backend, headless |
+| `./run-smoke-dev` | run a headless scenario and keep the JIT warm for subsequent calls |
 | `scripts/kimai-cli-e2e.sh OUT` | KIMAI-TESTING.md's K01–K11 through the CLI |
 | `scripts/kimai-gui-e2e.sh OUT` | the interactive scenarios through the window |
 
@@ -96,6 +97,36 @@ Don't `reset!` `jktt.qt/current`;
 put new widgets in the ctx's `:parts` atom instead
 (see `docs/adr/2026-12-14-one-ctx-per-window.md`). Refresh reloads provider data, not code.
 Handler errors appear in the status line and `@jktt.gui-dev/last-error`.
+
+### Fast GUI checks
+
+For layout edits, refresh the view, then check the visible tracker page in `gui-dev`:
+
+```sh
+brepl -e "(require 'jktt.gui-checks) (jktt.gui-checks/check-tracker-layout!)"
+```
+
+This returns `:ok?` and measurements at the **current** width without touching
+fixture data, resizing the window or clicking controls.
+
+For repeated full scenarios use `./run-smoke-dev` (Python 3 on Linux). It starts
+an offscreen process on demand, runs the suite once and exits with the result.
+Allow a couple of minutes for the cold JIT. Calls serialize via a checkout-local
+lock and Unix socket in `target/smoke-dev/`. The worker reloads changed view and
+test namespaces, restarts for other source changes and exits after 15 idle minutes.
+Use `./run-smoke-dev status`, `stop` or `restart` (force a cold run). This is a
+development shortcut, not a substitute for the pre-commit AOT check.
+
+For manual control instead, `./build.sh smoke-dev` runs a separate interactive
+worker. At its prompt, type a command followed by Enter:
+
+- Enter alone repeats with fresh fake data **without** reloading source.
+- `v` reloads `jktt.qt`; `t` reloads `jktt.gui-checks` and `jktt.qt-smoke-test`.
+  Use `vt` for both. Restart for changes to other namespaces or native headers.
+- `q` quits. This interactive loop is not a CI runner.
+
+For a standalone build during development try `OPT=0 ./run-smoke` (first build
+warms a separate cache). Still run the default `./run-smoke` before committing.
 
 ### Tester component playground
 
@@ -188,7 +219,7 @@ PID User     Command                         Swap      USS      PSS      RSS
   (against a local python3 server), Clockify and Kimai contracts (against an
   in-memory transport), use cases and CLI (against an in-memory provider), and
   the view model.
-- `./run-smoke`: 37 assertions through the real window over the in-memory
+- `./run-smoke`: assertions through the real window over the in-memory
   provider: loading, the form, start, save, stop, continue, delete, an error,
   refresh and a handler that throws; stale task lookups, partial Continue
   failure, the busy guard under handler errors, and rows left alone while

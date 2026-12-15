@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""One headless scenario per request, sharing a checkout-local Jank worker."""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import select
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parent
+STATE = Path('target/smoke-dev')
+SOCKET = str(STATE / 'runner.sock')
+IDLE = 15 * 60
+PROMPT = b'Enter: repeat | v: reload view | t: reload tests | q: quit\n'
+PASS = re.compile(rb'^assertions: [1-9][0-9]* passed / 0 failed$', re.M)
+
+
+def inputs():
+    """Only the two explicitly supported reload groups can keep a warm worker."""
+    qt = Path(os.environ.get('CLJN_QT', '../cljn-qt')).resolve() / 'src'
+    groups = {'v': hashlib.sha256(), 't': hashlib.sha256(), 'cold': hashlib.sha256()}
+    files = [Path(p) for p in ('build.sh', 'tools/jank-env.sh', 'run-smoke-dev', 'devenv.nix')]
+    for root in (Path('src'), Path('test'), qt):
+        files.extend(p for p in root.rglob('*') if p.is_file())
+    for path in sorted(files):
+        key = {'src/jktt/qt.jank': 'v', 'test/jktt/gui_checks.jank': 't',
+               'test/jktt/qt_smoke_test.jank': 't'}.get(str(path), 'cold')
+        groups[key].update(os.fsencode(path) + b'\0' + hashlib.sha256(path.read_bytes()).digest())
+    return {k: v.hexdigest() for k, v in groups.items()}
+
+
+def environment():
+    # The supervisor itself inherits its environment at launch. Replace it too
+    # if build tools or the wrapper changed, not just its Jank subprocess.
+    values = [os.getenv(k) for k in ('JANK', 'JANK_EXTRA_FLAGS', 'JKTT_NIX_ENV', 'CLJN_QT', 'PKG_CONFIG_PATH')]
+    values.append(shutil.which(os.getenv('JANK', 'jank')))
+    return hashlib.sha256(json.dumps(values).encode() + Path(__file__).read_bytes()).hexdigest()
+
+
+def reusable(worker):
+    if not worker or worker.poll() is not None:
+        return False
+    # Reloaded native code accumulates. Recycle before another run at 4 GiB RSS.
+    try:
+        pages = int(Path(f'/proc/{worker.pid}/statm').read_text().split()[1])
+        return pages * os.sysconf('SC_PAGE_SIZE') < 4 * 1024**3
+    except (OSError, IndexError, ValueError):
+        return False
+
+
+def stop(worker):
+    if worker and worker.poll() is None:
+        try:
+            worker.stdin.close()
+        except BrokenPipeError:
+            pass
+        try:
+            worker.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            worker.kill()
+            worker.wait()
+
+
+def scenario(worker, command):
+    # The interactive runner runs once on startup, then accepts one line per run.
+    if command is not None:
+        worker.stdin.write(command.encode() + b'\n')
+        worker.stdin.flush()
+    deadline = time.monotonic() + 300
+    output = bytearray()
+    while not output.endswith(PROMPT):
+        if not select.select([worker.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
+            raise TimeoutError('smoke worker timed out')
+        chunk = os.read(worker.stdout.fileno(), 65536)
+        if not chunk:
+            return False, bytes(output) + b'\nSmoke worker exited before completing the scenario.\n'
+        output.extend(chunk)
+    return bool(PASS.search(output)), bytes(output[:-len(PROMPT)])
+
+
+def serve(listener):
+    worker = previous = None
+    expires = time.monotonic() + IDLE
+    try:
+        while True:
+            remaining = expires - time.monotonic()
+            if remaining <= 0 or not select.select([listener], [], [], remaining)[0]:
+                return
+            conn, _ = listener.accept()
+            with conn:
+                conn.settimeout(10)
+                try:
+                    request = json.loads(conn.makefile('rb').readline(4096))
+                    if request == 'stop':
+                        listener.close()
+                        stop(worker)
+                        conn.sendall(b'0')
+                        return
+                    if request == 'status':
+                        pid = worker.pid if worker and worker.poll() is None else None
+                        conn.sendall(f'0running (worker {pid})\n'.encode() if pid else b'0worker stopped\n')
+                        continue
+                    if not reusable(worker) or previous['cold'] != request['cold']:
+                        stop(worker)
+                        worker = subprocess.Popen(['./build.sh', 'smoke-dev'], stdin=subprocess.PIPE,
+                                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                        command = None
+                    else:
+                        command = ''.join(k for k in 'vt' if previous[k] != request[k])
+                    previous = request
+                    label = 'cold start' if command is None else ('reload ' + command if command else 'warm')
+                    start = time.monotonic()
+                    ok, output = scenario(worker, command)
+                    if not ok:
+                        stop(worker)
+                    footer = f'smoke-dev: {label}, {time.monotonic() - start:.1f}s\n'.encode()
+                    expires = time.monotonic() + IDLE
+                    conn.sendall((b'0' if ok else b'1') + output + footer)
+                except (OSError, ValueError, KeyError) as error:
+                    stop(worker)
+                    conn.sendall(f'1smoke-dev: {error}\n'.encode())
+    finally:
+        listener.close()
+        stop(worker)
+
+
+def connect():
+    client = socket.socket(socket.AF_UNIX)
+    client.settimeout(320)
+    try:
+        client.connect(SOCKET)
+    except (FileNotFoundError, ConnectionRefusedError):
+        client.close()
+        return None
+    return client
+
+
+def start():
+    Path(SOCKET).unlink(missing_ok=True)
+    with socket.socket(socket.AF_UNIX) as listener, (STATE / 'runner.log').open('w') as log:
+        listener.bind(SOCKET)
+        listener.listen()
+        fd = listener.fileno()
+        subprocess.Popen([sys.executable, __file__, '--serve', str(fd)], pass_fds=(fd,),
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                         start_new_session=True)
+        return connect()
+
+
+def main(action):
+    # Serialize startup, reloads and shutdown, including across simultaneous clients.
+    with (STATE / 'lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        request = inputs() if action in ('run', 'restart') else action
+        client = connect()
+        stamp = STATE / 'environment'
+        changed = action == 'run' and (not stamp.exists() or stamp.read_text() != environment())
+        if client and (action in ('stop', 'restart') or changed):
+            with client:
+                client.sendall(b'"stop"\n')
+                client.recv(1)
+            client = None
+        if not client and action in ('stop', 'status'):
+            print('stopped')
+            return 0
+        if not client:
+            client = start()
+            stamp.write_text(environment())
+        with client:
+            client.sendall(json.dumps(request).encode() + b'\n')
+            result = client.recv(1)
+            if not result:
+                raise RuntimeError('runner disconnected; see target/smoke-dev/runner.log')
+            while chunk := client.recv(65536):
+                sys.stdout.buffer.write(chunk)
+            if result == b'0' and action != 'status' and inputs() != request:
+                raise RuntimeError('sources changed during smoke run; run again')
+            return 0 if result == b'0' else 1
+
+
+if __name__ == '__main__':
+    os.chdir(ROOT)
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if sys.argv[1:2] == ['--serve']:
+        serve(socket.socket(fileno=int(sys.argv[2])))
+    else:
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument('action', nargs='?', default='run', choices=['run', 'status', 'stop', 'restart'])
+        try:
+            sys.exit(main(parser.parse_args().action))
+        except (OSError, RuntimeError) as error:
+            sys.exit(f'smoke-dev: {error}')
