@@ -190,11 +190,12 @@
                                (timer-body zone input start))))
 
      :update-entry
-     (fn [_workspace-id entry {:keys [start end description project-id task-id] :as patch}]
+     (fn [_workspace-id entry {:keys [start end description project-id task-id billable] :as patch}]
        (numeric-id (:id entry) "invalid Kimai entry ID")
        (let [body (cond-> {"begin" (chrono/format-offset zone start)
                            "end" (chrono/format-offset zone end)}
                     (contains? patch :description) (assoc "description" description)
+                    (contains? patch :billable) (assoc "billable" billable)
                     (contains? patch :project-id) (assoc "project" (numeric-id project-id "Kimai project"))
                     (contains? patch :task-id) (assoc "activity" (numeric-id task-id "Kimai activity")))]
          (map-timesheet (request "PATCH" (http/url "" "/timesheets/{}" (:id entry))

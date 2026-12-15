@@ -49,6 +49,8 @@
    [:QLabel {:text "Task / activity"}]
    [:QComboBox {:id :task :object-name "edit-task"}]
    [:QLabel {:id :task-error :text-format :plain-text :word-wrap true}]
+   [:QCheckBox {:id :billable :object-name "edit-billable" :text "Billable"
+                :checked (boolean (:billable entry))}]
    [:QLabel {:text "Start (YYYY-MM-DD HH:MM:SS)"}]
    [:QLineEdit {:id :start :object-name "edit-start" :text (stamp zone start)}]
    [:QLabel {:text "End (YYYY-MM-DD HH:MM:SS)"}]
@@ -164,9 +166,11 @@
               (when-let [[start end] @times]
                 (let [{:keys [project-id task-id]} @selection
                       description (qt/get (:description ids) :text)
+                      billable (qt/get (:billable ids) :checked)
                       changed? (not= project-id (or (:project-id entry) ""))
                       patch (cond-> {:start start :end end}
                               (not= description (or (:description entry) "")) (assoc :description description)
+                              (not= billable (boolean (:billable entry))) (assoc :billable billable)
                               changed? (assoc :project-id project-id)
                               (or changed? (not= task-id (or (:task-id entry) ""))) (assoc :task-id task-id))]
                   (if (and kimai? (or (empty? project-id) (empty? task-id)))

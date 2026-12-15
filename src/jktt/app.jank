@@ -260,7 +260,7 @@
     (fail! "A completed entry and a positive duration are required" :invalid-input))
   (let [[b {:keys [workspace-id]}] (session svc)
         entry (wrap "load entry" ((:entry b) workspace-id id))
-        changes (select-keys patch [:description :project-id :task-id :start :end])]
+        changes (select-keys patch [:description :project-id :task-id :billable :start :end])]
     (when-not (:end entry)
       (fail! "Cannot edit a running entry" :entry-is-running))
     (validate! (merge entry changes))

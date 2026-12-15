@@ -50,7 +50,7 @@
 
 (def early {:id "a" :description "early" :project-id "p1" :task-id "t1"
             :start (at "2026-01-02T08:00:00Z") :end (at "2026-01-02T09:00:00Z") :tags []})
-(def late {:id "b" :description "late" :project-id "p2"
+(def late {:id "b" :description "late" :project-id "p2" :billable true
            :start (at "2026-01-02T09:00:00Z") :end (at "2026-01-02T09:30:00Z") :tags []})
 
 (defn- times-visible? [id]
@@ -422,6 +422,8 @@
         (fn [] (row-action! "a" "edit")
           (check "edit completed entry" ["2026-01-02 08:00:00" "2026-01-02 09:00:00" "01:00:00"]
                  (mapv a/text ["edit-start" "edit-end" "edit-duration"]))
+          (check "entry without billable flag opens unchecked" false (a/checked? "edit-billable"))
+          (a/toggle! "edit-billable")
           (a/type! "edit-start" "2026-01-02 08:15:00")
           (check "start changes duration" "00:45:00" (a/text "edit-duration"))
           (a/type! "edit-end" "2026-01-02 08:45:00")
@@ -439,6 +441,13 @@
                       (get-in @state [:entries "a"]))
           (check "entry edit keeps draft" "GUI work" (a/text "description")))
         (fn [] (row-action! "b" "edit")
+          (check "billable entry opens checked" true (a/checked? "edit-billable"))
+          (a/toggle! "edit-billable")
+          (a/click! "edit-save"))
+        (wait "saving billable status" (status-is "Saving entry complete."))
+        (fn [] (check "only billable changed" (assoc late :billable false) (get-in @state [:entries "b"]))
+          (row-action! "b" "edit")
+          (check "non-billable entry reopens unchecked" false (a/checked? "edit-billable"))
           (check "entry metadata" ["late" "No client" "Internal"]
                  (mapv a/text ["edit-description" "edit-client" "edit-project"]))
           (a/type! "edit-description" "review")
@@ -448,7 +457,7 @@
           (a/choose! "edit-task" 2)
           (a/click! "edit-save"))
         (wait "edited title" (fn [] (= "review" (a/text "title-b"))))
-        (fn [] (check "entry metadata saved" (assoc late :description "review" :project-id "p1" :task-id "t2")
+        (fn [] (check "entry metadata saved" (assoc late :description "review" :project-id "p1" :task-id "t2" :billable false)
                       (get-in @state [:entries "b"]))
           (row-action! "b" "edit"))
         (wait "saved task" (fn [] (= "Build" (a/text "edit-task"))))
