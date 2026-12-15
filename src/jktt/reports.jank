@@ -70,8 +70,8 @@
         rows (ui/mount! nil #(list-view (:groups @report) expanded) {:watch [expanded]})
         {:keys [root ids]}
         (ui/build [:QWidget {:layout [:vbox {:margins 0 :spacing 1}]}
-                   [:QWidget {:layout [:hbox {:margins [12 6 12 6]}]
-                              :style-sheet "background-color: palette(alternate-base);"}
+                   [:QWidget {:object-name "report-toolbar" :layout [:hbox {:margins [12 6 12 6]}]
+                              :style-sheet "QWidget#report-toolbar { background-color: palette(alternate-base); }"}
                     [:QLabel {:text "Group by:"}]
                     [:QComboBox {:id :primary :object-name "report-group-primary"
                                  :accessible-name "Primary grouping" :items ["Project" "Client"]}]
