@@ -17,7 +17,7 @@
             [jktt.qt :as tracker]
             [jktt.tools :as tools]
             [jktt.view-model :as vm])
-  (:include "cstdlib"))
+  (:include "cstdlib" "QApplication" "QClipboard" "cljn_qt/typed.hpp"))
 
 (defonce results (atom {:pass 0 :fail 0}))
 (defonce rows-before (atom nil))
@@ -214,6 +214,24 @@
         (wait "all groups expanded" (fn [] (and (a/checked? "report-expand-c1") (a/checked? "report-expand-none"))))
         (fn [] (a/click! "report-expand-all"))
         (wait "all groups collapsed" (fn [] (not (a/exists? "report-detail-title"))))
+        (fn [] (check "report titles are mouse-selectable" true
+                      (contains? (qt/get (qt/find (:owner @tracker/current) "report-title-c1") :text-interaction-flags)
+                                 :text-selectable-by-mouse))
+          (a/choose! "report-client" 1))
+        (wait "client filter limits totals" (fn [] (= "Total   01:00:00" (a/text "reports-total"))))
+        (fn [] (check "other clients are filtered out" false (a/exists? "report-title-none"))
+          (a/click! "report-copy"))
+        (wait "copy report includes collapsed rows for the selected client"
+              (fn [] (= "Title\tDuration\nAcme\t01:00:00\n  Design\t01:00:00\nTotal\t01:00:00"
+                        (cpp/jqt.conv.string (cpp/.text (cpp/QApplication.clipboard))))))
+        (fn [] (check "project filter choices" ["All projects" "Internal" "Website (Acme)" "No project"]
+                      (qt/items (qt/find (:owner @tracker/current) "report-project")))
+          (a/choose! "report-project" 1))
+        (wait "project and client filters combine" (fn [] (= "Total   00:00:00" (a/text "reports-total"))))
+        (fn [] (a/choose! "report-client" 0))
+        (wait "project filter alone" (fn [] (= "Total   00:30:00" (a/text "reports-total"))))
+        (fn [] (a/choose! "report-project" 0))
+        (wait "filters cleared" (fn [] (= "Total   01:30:00" (a/text "reports-total"))))
         (fn [] (pick-range! :last-month)
           (qt/set! (qt/find (:owner @tracker/current) "report-tabs") :current-index 0)
           (check "Statistics uses the Work items range" "Total   00:00:00" (a/text "week-total")))

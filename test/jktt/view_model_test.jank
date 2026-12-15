@@ -139,7 +139,7 @@
                   :running {:start (at "2026-03-30T02:30:00Z")}}
         now (at "2026-03-30T03:00:00Z")
         tasks {"p1" {"t" "Build"} "p2" {"t" "Design"}}
-        report #(vm/report-list snapshot now {:offset 0} (range :this-week) tasks %1 %2)
+        report #(vm/report-list snapshot now {:offset 0} (range :this-week) tasks %1 %2 {})
         projects (report :project :description)
         clients (report :client :task)]
     (is (= 7200000 (:total projects) (:total clients)))
@@ -151,7 +151,20 @@
     (is (= [["Acme" 5400000] ["No client" 1800000]] (mapv (juxt :label :ms) (:groups clients))))
     (is (= [["Build" 1800000] ["Design" 1800000] ["No task" 1800000]]
            (mapv (juxt :label :ms) (get-in clients [:groups 0 :children]))))
-    (is (= "(No description)" (get-in projects [:groups 0 :children 0 :label])))))
+    (is (= "(No description)" (get-in projects [:groups 0 :children 0 :label])))
+    (let [filtered (vm/report-list snapshot now {:offset 0} (range :this-week) tasks :project :description {:client "c"})]
+      (is (= 5400000 (:total filtered)))
+      (is (= ["p1" "p2"] (mapv :key (:groups filtered)))))
+    (let [filtered (vm/report-list snapshot now {:offset 0} (range :this-week) tasks :client :description
+                                   {:project "p1" :client "c"})]
+      (is (= 3600000 (:total filtered)))
+      (is (= ["Acme"] (mapv :label (:groups filtered)))))
+    (let [filtered (vm/report-list snapshot now {:offset 0} (range :this-week) tasks :project :description {:project nil})]
+      (is (= [nil] (mapv :key (:groups filtered))))
+      (is (= 1800000 (:total filtered)) "no project is a choice of its own"))
+    (is (= ["All projects" "Web (Acme) · p1" "Web (Acme) · p2" "No project"]
+           (mapv :label (vm/report-project-options (:projects snapshot)))))
+    (is (= [:all "p1" "p2" nil] (mapv :key (vm/report-project-options (:projects snapshot)))))))
 
 (deftest range-presets
   (let [today [2026 1 2] ; Friday

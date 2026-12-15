@@ -5,14 +5,15 @@
             [cljn-qt.native :as native]
             [jktt.chrono :as chrono]
             [jktt.view-model :as vm])
-  (:include "cljn_qt/typed.hpp"))
+  (:include "cljn_qt/typed.hpp" "QApplication" "QClipboard"))
 
 (def ^:private group-button-style
   "QPushButton { background: rgba(3, 169, 244, 38); border-radius: 3px; padding: 4px; }
    QPushButton:hover, QPushButton:checked { background: rgba(3, 169, 244, 80); }")
 
 (defn- duration [text]
-  [:QLabel {:text text :alignment #{:align-right :align-v-center} :minimum-width 90}])
+  [:QLabel {:text text :alignment #{:align-right :align-v-center} :minimum-width 90
+            :text-interaction-flags #{:text-selectable-by-mouse :text-selectable-by-keyboard}}])
 
 (defn- group-view [{:keys [key label color ms children]} open? toggle!]
   (let [action (str (if open? "Collapse " "Expand ") label)
@@ -26,14 +27,16 @@
                      :style-sheet group-button-style :on {:clicked toggle!}}]
       (when tone [:QLabel {:text "●" :style-sheet tone}])
       [:QLabel {:object-name (str "report-title-" (or key "none"))
-                :text label :text-format :plain-text :word-wrap true :stretch 1}]
+                :text label :text-format :plain-text :word-wrap true :stretch 1
+                :text-interaction-flags #{:text-selectable-by-mouse :text-selectable-by-keyboard}}]
       (duration (chrono/format-clock ms))]
      (when open?
        (for [{child-key :key title :label ms :ms} children]
          [:QWidget {:key [:child child-key] :layout [:hbox {:margins [12 6 12 6]}] :minimum-height 40
                     :style-sheet "background-color: palette(alternate-base);"}
           [:QLabel {:object-name "report-detail-title" :text title :text-format :plain-text
-                    :word-wrap true :stretch 1}]
+                    :word-wrap true :stretch 1
+                    :text-interaction-flags #{:text-selectable-by-mouse :text-selectable-by-keyboard}}]
           (duration (chrono/format-clock ms))]))]))
 
 (defn- list-view [groups expanded]
@@ -61,6 +64,8 @@
   (let [{:keys [zone now]} (:clock svc)
         grouping (atom [:project :description])
         expanded (atom #{})
+        options (atom {})
+        filters (atom {:project :all :client :all})
         report (atom {:total 0 :groups []})
         rows (ui/mount! nil #(list-view (:groups @report) expanded) {:watch [expanded]})
         {:keys [root ids]}
@@ -73,17 +78,36 @@
                     [:QComboBox {:id :secondary :object-name "report-group-secondary"
                                  :accessible-name "Secondary grouping" :items ["Task" "Description"]
                                  :current-index 1}]
+                    [:QLabel {:text "Filter by:"}]
+                    [:QComboBox {:id :project :object-name "report-project"
+                                 :accessible-name "Filter by project" :items ["All projects"]}]
+                    [:QComboBox {:id :client :object-name "report-client"
+                                 :accessible-name "Filter by client" :items ["All clients"]}]
                     [:QWidget {:stretch 1}]
-                    [:QLabel {:id :total :object-name "reports-total" :text "Total   00:00:00"}]]
+                    [:QLabel {:id :total :object-name "reports-total" :text "Total   00:00:00"}]
+                    [:QPushButton {:id :copy :object-name "report-copy" :text "Copy report" :enabled false
+                                   :tool-tip "Copy all rows in this report, including collapsed groups"}]]
                    [:QScrollArea {:id :area :widget-resizable true :stretch 1}]])
         refresh! (fn []
                    (let [{:keys [snapshot entry-tasks]} @state
-                         [primary secondary] @grouping
-                         next (vm/report-list snapshot (now) zone (selected-range) entry-tasks primary secondary)]
-                     (when (not= next @report)
-                       (reset! report next)
-                       (qt/set! (:total ids) :text (str "Total   " (chrono/format-clock (:total next))))
-                       (ui/render! rows))))
+                         choices {:project (vm/report-project-options (:projects snapshot))
+                                  :client (vm/report-client-options (:projects snapshot))}
+                         [primary secondary] @grouping]
+                     (doseq [dimension [:project :client]
+                             :let [choice (get choices dimension)]
+                             :when (not= choice (get @options dimension))]
+                       (let [i (first (keep-indexed (fn [i o] (when (= (get @filters dimension) (:key o)) i)) choice))]
+                         (when (nil? i) (swap! filters assoc dimension :all))
+                         (swap! options assoc dimension choice)
+                         (qt/set-items! (get ids dimension) (mapv :label choice))
+                         (qt/set! (get ids dimension) :current-index (or i 0))))
+                     (let [next (vm/report-list snapshot (now) zone (selected-range) entry-tasks
+                                                primary secondary @filters)]
+                       (when (not= next @report)
+                         (reset! report next)
+                         (qt/set! (:total ids) :text (str "Total   " (chrono/format-clock (:total next))))
+                         (qt/set! (:copy ids) :enabled (boolean (seq (:groups next))))
+                         (ui/render! rows)))))
         change! (fn [dimension options]
                   (fn [i]
                     (when-let [choice (nth options i nil)]
@@ -95,4 +119,12 @@
                  (cpp/.setWidget area contents) nil)
     (qt/on! (:primary ids) :current-index-changed (change! 0 [:project :client]))
     (qt/on! (:secondary ids) :current-index-changed (change! 1 [:task :description]))
+    (doseq [dimension [:project :client]]
+      (qt/on! (get ids dimension) :activated
+              (fn [i]
+                (when-let [option (nth (get @options dimension) i nil)]
+                  (swap! filters assoc dimension (:key option))
+                  (refresh!)))))
+    (qt/on! (:copy ids) :clicked
+            (fn [] (cpp/.setText (cpp/QApplication.clipboard) (cpp/jqt.conv.to_qstring (vm/report-text @report))) nil))
     {:root root :refresh! refresh!}))

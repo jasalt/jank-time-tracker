@@ -219,20 +219,45 @@
                      :ms (reduce + 0 (map :ms items)) :items items)))
        (sort-by (juxt #(str/lower-case (:label %)) #(pr-str (:key %))))))
 
+(defn- report-client [{:keys [client-id client-name]}]
+  (let [name (when-not (str/blank? client-name) client-name)]
+    {:key (or (not-empty client-id) name) :label (or name "No client")}))
+
+(defn report-client-options [projects]
+  (into [{:key :all :label "All clients"}]
+        (sort-by (juxt #(str/lower-case (:label %)) #(str (:key %)))
+                 (conj (set (map report-client projects)) (report-client nil)))))
+
+(defn report-project-options
+  "Report filter choices: all, each project, then time without a project.
+  Repeated labels get a short ID."
+  [projects]
+  (let [labelled (sort-by (juxt #(str/lower-case (:label %)) :key)
+                          (map (fn [p] {:key (:id p) :label (project-label p)}) projects))
+        counts (frequencies (map :label labelled))]
+    (-> [{:key :all :label "All projects"}]
+        (into (map (fn [{:keys [key label] :as o}]
+                     (if (> (counts label) 1) (assoc o :label (str label " · " (short-id key))) o))
+                   labelled))
+        (conj {:key nil :label no-project}))))
+
 (defn report-list
   "Summarize clipped time by project or client, then by description or task.
+  `filters` is {:project key :client key}; a missing or :all key keeps everything.
   Group identities are separate from display labels, which need not be unique."
-  [{:keys [projects] :as snapshot} now zone range entry-tasks primary secondary]
+  [{:keys [projects] :as snapshot} now zone range entry-tasks primary secondary filters]
   (let [projects (into {} (map (juxt :id identity) projects))
         rows (for [{:keys [project-id task-id ms] :as entry} (clipped-entries snapshot now zone range)
                    :let [pid (not-empty project-id)
                          tid (not-empty task-id)
-                         {:keys [name client-id client-name color]} (get projects pid)
-                         client (when-not (str/blank? client-name) client-name)
-                         description (when-not (str/blank? (:description entry)) (:description entry))]]
+                         {:keys [name color] :as project} (get projects pid)
+                         client (report-client project)
+                         description (when-not (str/blank? (:description entry)) (:description entry))]
+                   :when (and (let [k (get filters :project :all)] (or (= :all k) (= k pid)))
+                              (let [k (get filters :client :all)] (or (= :all k) (= k (:key client)))))]
                {:ms ms
                 :project {:key pid :label (or name (entry-context [] entry)) :color color}
-                :client {:key (or (not-empty client-id) client) :label (or client "No client")}
+                :client client
                 :task {:key (when tid [pid tid])
                        :label (if tid (or (get-in entry-tasks [pid tid]) (str "Task " (short-id tid))) no-task)}
                 :description {:key description :label (entry-title entry)}})]
@@ -242,6 +267,19 @@
                          (dissoc :items)
                          (assoc :children (mapv #(dissoc % :items) (report-groups secondary items)))))
                    (report-groups primary rows))}))
+
+(defn report-text
+  "Two-column plain text for pasting, including collapsed subtotals."
+  [{:keys [total groups]}]
+  (let [row (fn [indent title ms]
+              (str indent (str/replace title #"[\t\r\n]+" " ") "\t" (chrono/format-clock ms)))]
+    (str/join "\n"
+              (concat ["Title\tDuration"]
+                      (mapcat (fn [{:keys [label ms children]}]
+                                (cons (row "" label ms)
+                                      (map #(row "  " (:label %) (:ms %)) children)))
+                              groups)
+                      [(row "" "Total" total)]))))
 
 (defn period-stats
   "Time tracked in resolved `range` (see resolve-range). Entries and the
