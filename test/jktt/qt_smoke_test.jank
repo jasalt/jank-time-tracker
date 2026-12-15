@@ -537,6 +537,17 @@
         (wait "expanded children" (fn [] (a/exists? "start-a")))
         (fn [] (check "individual times and unchanged day total" ["08:00:00" "09:30:00" "Total   01:30:00"]
                       (mapv a/text ["start-a" "start-b" "total-2026-01-02"]))
+          (let [win (:owner @tracker/current)
+                geometry (fn [id] (qt/get (qt/find win id) :geometry))
+                positions (mapv (fn [id]
+                                  (let [duration (geometry (str "duration-" id))
+                                        action (geometry (str "continue-" id))
+                                        right (+ (:x duration) (:width duration))]
+                                    [right (:x action)]))
+                                ["group-b" "a" "b"])]
+            (check "duration right edges and Continue positions align across rows"
+                   1 (count (set positions)))
+            (check "duration-to-Continue gap" 6 (apply - (reverse (first positions)))))
           (a/screenshot! "target/screenshots/entry-group.png")
           (inline! "title-group-b" "Grouped work"))
         (wait "group title delivered" (fn [] (= "Grouped work" (a/text "title-a"))))

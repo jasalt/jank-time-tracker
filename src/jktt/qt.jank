@@ -183,7 +183,8 @@
         context (str (when task (str task "  ·  "))
                      (when (seq client) (str client " / "))
                      (or (:name project) (vm/entry-context projects e)))
-        more (str "more-" id)]
+        more (str "more-" id)
+        action-width 32]
     [:QWidget {:key row-id :layout [:hbox {:margins 6 :spacing 6}]
                :style-sheet (if child? "background-color: palette(alternate-base);" "background-color: palette(base);")}
      (when children (group-button state e))
@@ -201,13 +202,16 @@
           [:QLabel {:text "–"}]
           (inline-field ctx zone e enabled :end)]))
      [:QLabel {:object-name (str "duration-" row-id) :text (chrono/format-clock (or total (d/elapsed e end)))
+               :alignment #{:align-right :align-v-center}
                :style-sheet "font-weight: bold; padding: 0 6px;"}]
-     [:QPushButton {:id [:continue row-id] :object-name (str "continue-" row-id) :flat true :maximum-width 32
+     [:QPushButton {:id [:continue row-id] :object-name (str "continue-" row-id) :flat true
+                    :minimum-width action-width :maximum-width action-width
                     :enabled enabled :accessible-name "Continue" :tool-tip "Continue"
                     :on {:clicked #(t/continue-entry! ctx id)}}]
      (if children
-       [:QWidget {:minimum-width 32}]
-       [:QPushButton {:id [:more id] :object-name more :flat true :maximum-width 32 :enabled enabled
+       [:QWidget {:minimum-width action-width :maximum-width action-width}]
+       [:QPushButton {:id [:more id] :object-name more :flat true :enabled enabled
+                      :minimum-width action-width :maximum-width action-width
                       :accessible-name "More actions" :tool-tip "More actions"
                       :on {:clicked #((part ctx :entry-menu) (qt/find owner more) e)}}])]))
 
