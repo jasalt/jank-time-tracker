@@ -20,6 +20,7 @@
    :start [[:stroke 1.5 true] [:line 4 2 14 8] [:line 14 8 4 14] [:line 4 14 4 2]]
    :stop [[:fill] [:bar 3 3 10 10]]
    :pause [[:fill] [:bar 4 2 2.5 12] [:bar 9.5 2 2.5 12]]
+   :description [[:stroke 1.5 true] [:line 2 4 14 4] [:line 2 8 14 8] [:line 2 12 9 12]]
    :calendar [[:stroke 1.3 false] [:line 2 3.5 14 3.5] [:line 14 3.5 14 14] [:line 14 14 2 14]
               [:line 2 14 2 3.5] [:line 2 6.5 14 6.5] [:line 5 2 5 5] [:line 11 2 11 5]
               [:fill] [:bar 4.5 8.5 2 1.5] [:bar 7 8.5 2 1.5] [:bar 9.5 8.5 2 1.5] [:bar 4.5 11 2 1.5]]

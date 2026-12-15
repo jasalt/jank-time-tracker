@@ -15,6 +15,7 @@
 (defn click! [name] (t/click! (widget name)))
 (defn toggle! [name] (t/click! (widget name)))
 (defn checked? [name] (qt/get (widget name) :checked))
+(defn accessible-name [name] (qt/get (widget name) :accessible-name))
 (defn type! [name text] (t/type! (widget name) (str text)))
 (defn keys!
   "Type into a line edit key by key, as a user does (completers react)."
