@@ -87,7 +87,7 @@
                        nil))))))
 
 (defn tracker-view [{:keys [state] :as ctx}]
-  (let [{:keys [form busy snapshot status tasks context-rows?] :as s} @state
+  (let [{:keys [form busy snapshot status tasks] :as s} @state
         running (some? (:running snapshot))
         c (vm/controls running busy (boolean (seq (:project-id form))))
         projects (vm/project-options (:projects snapshot))
@@ -102,7 +102,7 @@
       [:QLabel {:text "What are you working on?"}]
       [:QWidget {:layout [:grid {:margins 0}]}
        [:QWidget {:object-name "tracker-description-row" :layout [:hbox {:spacing 0 :margins 0}]
-                  :cell [0 0 1 (if context-rows? 1 2)]}
+                  :cell [0 0]}
         [:QLineEdit {:object-name "description" :stretch 1 :text (or (:description form) "")
                     :enabled (:inputs-enabled c) :on {:text-edited #(t/describe! ctx %)
                                                        :return-pressed #(when-not (completion/popup-open? (qt/find (:owner ctx) "description"))
@@ -110,9 +110,9 @@
         [:QPushButton {:object-name "start-stop" :text (if running "Stop" "Start")
                       :enabled (:primary-enabled c) :minimum-width 80 :maximum-width 80
                       :on {:clicked #(t/toggle! ctx)}}]]
-       [:QWidget {:object-name "tracker-selectors" :layout [:flow {:margins 0}]
-                  :cell [1 0 1 (if context-rows? 1 2)]}
-        [:QWidget {:object-name "tracker-project-group" :stretch 1 :layout [:vbox {:margins 0}]}
+       [:QWidget {:object-name "tracker-selectors" :maximum-width 446 :layout [:flow {:margins 0}]
+                  :cell [1 0]}
+        [:QWidget {:object-name "tracker-project-group" :stretch 1 :maximum-width 220 :layout [:vbox {:margins 0}]}
          [:QLabel {:object-name "tracker-project-label" :text "Project"}]
          [:QWidget {:object-name "tracker-project-controls" :layout [:hbox {:margins 0}]}
           [:QComboBox {:object-name "project" :stretch 1 :minimum-width 120 :enabled (:inputs-enabled c)
@@ -123,7 +123,7 @@
                          :maximum-width 32 :enabled (:inputs-enabled c) :tool-tip "Add project"
                          :on {:clicked #(project-form/open! ctx (fn [project select?]
                                                                  (t/project-created! ctx project select?)))}}]]]
-        [:QWidget {:object-name "tracker-task-group" :stretch 1 :layout [:vbox {:margins 0}]}
+        [:QWidget {:object-name "tracker-task-group" :stretch 1 :maximum-width 220 :layout [:vbox {:margins 0}]}
          [:QLabel {:object-name "tracker-task-label" :text "Task / activity"}]
          [:QWidget {:object-name "tracker-task-controls" :layout [:hbox {:margins 0}]}
           [:QComboBox {:object-name "task" :stretch 1 :minimum-width 120
@@ -137,14 +137,14 @@
                          :on {:clicked #(task-dialog/open! (:owner ctx) (or (:name project) project-id)
                                                            (fn [name done] (t/create-task! ctx project-id name done)))}}]]]]
        [:QCheckBox {:object-name "billable" :text "Billable" :checked (boolean (:billable form))
-                    :cell [2 0 1 (if context-rows? 1 2)]
+                    :cell [2 0]
                     :enabled (:inputs-enabled c) :on {"clicked(bool)" #(t/set-billable! ctx %)}}]
        (when edited?
          [:QPushButton {:key :save :object-name "save" :text "Save changes"
-                        :cell [(if context-rows? 2 3) 1]
+                        :cell [2 1]
                         :enabled (:save-enabled c) :on {:clicked #(t/save! ctx)}}])
        [:QPushButton {:id :elapsed :object-name "elapsed" :flat true :enabled (and running (not busy))
-                      :cell (if context-rows? [0 1 2 1] [3 0 1 (if edited? 1 2)])
+                      :cell [0 1 2 1]
                       :layout [:vbox {:spacing 0 :margins [8 2 8 2]}]
                       :accessible-name "Edit timer start time" :tool-tip "Edit start time"}
         [:QLabel {:id :elapsed-time :object-name "elapsed-time" :alignment #{:align-center}}]
@@ -273,7 +273,7 @@
       (let [size (cpp/.sizeHint (cpp/.layout ticker))
             width (cpp/.width size)]
         (cpp/.setMinimumSize ticker width (cpp/.height size))
-        (cpp/.setMaximumWidth ticker (if (:context-rows? @state) width cpp/QWIDGETSIZE_MAX)))
+        (cpp/.setMaximumWidth ticker width))
       nil)
     (qt/set! (:today ids) :text (str "Today: " (chrono/format-clock
                                                 (d/today-total (cond-> (or history entries) running (conj running)) now zone))))))

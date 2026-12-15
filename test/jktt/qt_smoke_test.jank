@@ -112,12 +112,13 @@
                             (>= (:x ticker) (+ (:x selectors) (:width selectors)))
                             (< (:y ticker) (+ (:y selectors) (:height selectors)))))))
         (fn [] (qt/set! (:owner @tracker/current) :size {:width 300 :height 720}))
-        (wait "project and client info hides and ticker moves below selectors"
+        (wait "project and client info hides while ticker stays beside controls"
               (fn [] (let [win (:owner @tracker/current)
                            selectors (qt/get (qt/find win "tracker-selectors") :geometry)
                            ticker (qt/get (qt/find win "elapsed") :geometry)]
                        (and (not (a/exists? "context-a"))
-                            (>= (:y ticker) (+ (:y selectors) (:height selectors)))))))
+                            (>= (:x ticker) (+ (:x selectors) (:width selectors)))
+                            (< (:y ticker) (+ (:y selectors) (:height selectors)))))))
         (fn [] (let [win (:owner @tracker/current)]
                  (check "window narrows below 500px" true (< (:width (qt/get win :size)) 500))
                  (let [project (qt/get (qt/find win "tracker-project-group") :geometry)
@@ -126,10 +127,12 @@
                    (if (= (:y project) (:y task))
                      (do (check "narrow selectors fit side by side" true
                                 (>= (:x task) (+ (:x project) (:width project))))
-                         (check "selectors fill the narrow row" width (+ (:x task) (:width task))))
+                         (check "narrow selectors fit within their row" true
+                                (<= (+ (:x task) (:width task)) width)))
                      (do (check "project and task wrap without overlapping" true
                                 (>= (:y task) (+ (:y project) (:height project))))
-                         (check "wrapped selectors fill each row" [width width] [(:width project) (:width task)]))))
+                         (check "wrapped selectors respect their maximum width" true
+                                (every? (fn [item] (<= (:width item) (min width 220))) [project task])))))
                  (check "title and duration remain" ["early" "01:00:00"] [(a/text "title-a") (a/text "duration-a")])
                  (a/screenshot! "target/screenshots/narrow.png")
                  (qt/set! win :size {:width 850 :height 720})))
@@ -139,8 +142,8 @@
                      task (qt/get (qt/find win "tracker-task-group") :geometry)]
                  (check "times visible again" true (qt/get (qt/find win "times-a") :visible))
                  (check "project and task return to one row" (:y project) (:y task))
-                 (check "selectors fill the wide row" (:width (qt/get (qt/find win "tracker-selectors") :size))
-                        (+ (:x task) (:width task)))
+                 (check "wide selectors respect their maximum width" true
+                        (every? (fn [item] (<= (:width item) 220)) [project task]))
                  (doseq [kind ["project" "task"]]
                    (let [geometry (fn [part] (qt/get (qt/find win (str "tracker-" kind "-" part)) :geometry))
                          label (geometry "label") controls (geometry "controls")]
