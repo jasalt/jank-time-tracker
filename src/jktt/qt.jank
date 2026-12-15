@@ -101,6 +101,12 @@
      [:QGroupBox {:layout :vbox}
       [:QWidget {:layout [:grid {:margins 0}]}
        [:QLabel {:object-name "tracker-description-label" :text "Task description" :maximum-width 446 :cell [0 0]}]
+       [:QWidget {:object-name "timer-actions" :layout [:hbox {:margins 0}] :cell [0 1]}
+        [:QWidget {:stretch 1}]
+        [:QPushButton {:id :start-stop :object-name "start-stop" :text (if running "Stop" "Start")
+                      :enabled (:primary-enabled c)
+                      :on {:clicked #(t/toggle! ctx)}}]
+        [:QWidget {:stretch 1}]]
        [:QWidget {:object-name "tracker-description-row" :maximum-width 446 :layout [:hbox {:spacing 0 :margins 0}]
                   :cell [1 0]}
         [:QLineEdit {:object-name "description" :stretch 1 :text (or (:description form) "")
@@ -109,10 +115,7 @@
                                                                           (let [s @state]
                                                                             (if (:running (:snapshot s))
                                                                               (when (and (not (:busy s)) (vm/edited? s)) (t/save! ctx))
-                                                                              (t/toggle! ctx))))}}]
-        [:QPushButton {:id :start-stop :object-name "start-stop" :text (if running "Stop" "Start")
-                      :enabled (:primary-enabled c)
-                      :on {:clicked #(t/toggle! ctx)}}]]
+                                                                              (t/toggle! ctx))))}}]]
        ;; Keep the grid shrinkable even while both groups occupy one row.
        ;; One breakpoint moves the task group and switches both labels together.
        [:QWidget {:id :selectors :object-name "tracker-selectors" :minimum-width 1 :maximum-width 446

@@ -115,7 +115,12 @@
         (fn [] (check "idle" ["Start" "00:00:00" ""] [(a/text "start-stop") (a/text "elapsed-time") (a/text "status")])
           (check "no tracking start caption while idle" false
                  (qt/get (qt/find (:owner @tracker/current) "tracking-since") :visible))
-          (check "save hidden while idle" false (a/exists? "save")))
+          (check "save hidden while idle" false (a/exists? "save"))
+          (let [win (:owner @tracker/current)
+                actions (qt/get (qt/find win "timer-actions") :geometry)
+                ticker (qt/get (qt/find win "elapsed") :geometry)]
+            (check "start button row is above the ticker" true
+                   (<= (+ (:y actions) (:height actions)) (:y ticker)))))
         (fn [] (check "projects offered" "No project" (a/text "project"))
           (check "adding a task requires a project" false
                  (qt/get (qt/find (:owner @tracker/current) "tracker-add-task") :enabled)))
