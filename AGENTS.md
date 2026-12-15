@@ -53,6 +53,10 @@ report what you verified there and what you didn't.
 
 ## Tests
 
+- `bb tasks` lists aliases for the existing commands. Use `bb test:tools` for
+  offline supervisor, HTTP and Kimai launcher tests. The `e2e:kimai:*` tasks
+  change server data; only use them with a disposable fixture.
+
 - For quick layout feedback after refreshing the live tracker, use
   `brepl -e "(require 'jktt.gui-checks) (jktt.gui-checks/check-tracker-layout!)"`.
   Check `:ok?`; this only tests the current width. Don't rebuild the AOT smoke

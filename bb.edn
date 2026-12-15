@@ -1,0 +1,32 @@
+{:tasks
+ {:requires ([babashka.process :as process])
+  :init (defn launch [& cmd]
+          (process/exec {:cmd (into (vec cmd) *command-line-args*)}))
+
+  build       {:doc "Build the CLI and desktop application"
+               :task (launch "./build.sh")}
+  build:cli   {:doc "Build target/jktt"
+               :task (launch "./build.sh" "cli")}
+  build:qt    {:doc "Build target/jktt-qt"
+               :task (launch "./build.sh" "qt")}
+  gui-dev     {:doc "Start the interactive fixture with nREPL"
+               :task (launch "./build.sh" "gui-dev")}
+
+  test        {:doc "Run clean unit tests, optionally naming test namespaces"
+               :task (launch "./run-tests")}
+  test:warm   {:doc "Run all unit tests in the shared JIT worker"
+               :task (launch "./run-tests" "--warm")}
+  test:tools  {:doc "Test the supervisor, HTTP fixture and Kimai launchers offline"
+               :task (do (shell "bb test/smoke_dev_test.bb")
+                         (shell "bb test/kimai_test.bb"))}
+  smoke       {:doc "Build and run the standalone AOT GUI scenario"
+               :task (launch "./run-smoke")}
+  smoke:dev   {:doc "Run the offscreen JIT scenario or manage the worker: status, stop, restart"
+               :task (launch "./run-smoke-dev")}
+  smoke:all   {:doc "Run unit and GUI tests in the shared JIT worker"
+               :task (launch "./run-smoke-dev" "all")}
+
+  e2e:kimai:cli {:doc "Mutate a disposable Kimai fixture: OUT [PROJECT_ID ACTIVITY_ID]"
+                 :task (launch "bb" "scripts/kimai.clj" "cli")}
+  e2e:kimai:gui {:doc "Build and drive the GUI against a disposable Kimai fixture: OUT"
+                 :task (launch "bb" "scripts/kimai.clj" "gui")}}}

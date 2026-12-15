@@ -29,16 +29,23 @@ and use the same configuration.
 
 ## Build and run
 
-| Command | Result |
-| --- | --- |
-| `./build.sh` | `target/jktt` and `target/jktt-qt` |
-| `./build.sh cli` / `./build.sh qt` | only one of them |
-| `./run-tests` | unit, contract and CLI tests under the JIT; no network or display |
-| `./run-smoke` | drives the real window over a fake backend, headless |
-| `./run-tests --warm` | run all unit tests in the shared development worker |
-| `./run-smoke-dev` | run the offscreen GUI scenario in that worker; add `all` for both suites |
-| `scripts/kimai-cli-e2e.sh OUT [PROJECT_ID ACTIVITY_ID]` | Kimai K01–K11 through the CLI |
-| `scripts/kimai-gui-e2e.sh OUT` | the interactive scenarios through the window |
+Run `bb tasks` from the checkout root to list the tasks in `bb.edn`. The
+original entry points remain available. For example, `bb test jktt.domain-test`
+runs one namespace and `bb smoke:dev status` checks the shared worker.
+
+| Babashka task | Original command | Result |
+| --- | --- | --- |
+| `bb build` | `./build.sh` | `target/jktt` and `target/jktt-qt` |
+| `bb build:cli` / `bb build:qt` | `./build.sh cli` / `./build.sh qt` | only one of them |
+| `bb gui-dev` | `./build.sh gui-dev` | interactive fixture and nREPL |
+| `bb test` | `./run-tests` | clean unit, contract and CLI tests |
+| `bb test:warm` | `./run-tests --warm` | unit tests in the shared worker |
+| `bb test:tools` | — | offline Babashka tooling tests, no Jank build |
+| `bb smoke:dev` | `./run-smoke-dev` | offscreen GUI scenario in the worker |
+| `bb smoke:all` | `./run-smoke-dev all` | unit and GUI tests in the worker |
+| `bb smoke` | `./run-smoke` | standalone AOT GUI scenario |
+| `bb e2e:kimai:cli OUT [PROJECT_ID ACTIVITY_ID]` | `scripts/kimai-cli-e2e.sh OUT [PROJECT_ID ACTIVITY_ID]` | Kimai K01–K11 through the CLI |
+| `bb e2e:kimai:gui OUT` | `scripts/kimai-gui-e2e.sh OUT` | Kimai scenarios through the window |
 
 `JANK=/path/to/jank` picks the jank, `OPT=3` the optimization level. A build
 takes about a minute per binary. Keep `tools/jank-env.sh` for manual setups:
