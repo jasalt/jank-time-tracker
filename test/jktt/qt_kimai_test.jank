@@ -48,7 +48,7 @@
      (fn []
       (run-steps!
        [(wait "the first snapshot" (status-is ""))
-        (fn [] (check "K03 idle with no timer" ["Start" nil] [(a/text "start-stop") (running)]))
+        (fn [] (check "K03 idle with no timer" ["Start" nil] [(a/accessible-name "start-stop") (running)]))
         (shot "jktt-qt-idle")
 
         (fn [] (a/type! "description" "jktt-qt E2E"))
@@ -63,7 +63,7 @@
         (fn [] (check "K04 Kimai has the form's timesheet"
                       ["jktt-qt E2E" "1" "1"]
                       ((juxt :description :project-id :task-id) (running))))
-        (fn [] (check "K04 the window shows it running" "Stop" (a/text "start-stop")))
+        (fn [] (check "K04 the window shows it running" "Stop" (a/accessible-name "start-stop")))
         (shot "jktt-qt-running")
 
         (fn [] (a/type! "description" "jktt-qt E2E updated"))
@@ -78,7 +78,8 @@
         (fn [] (check "K07 the stopped entry is listed" true (some? (mine "jktt-qt E2E updated"))))
         (shot "jktt-qt-stopped")
 
-        (fn [] (a/click! (str "continue-" (:id (mine "jktt-qt E2E updated")))))
+        (fn [] (let [id (:id (mine "jktt-qt E2E updated"))]
+                 (a/click! (str (if (a/exists? (str "continue-group-" id)) "continue-group-" "continue-") id))))
         (wait "the continue" (status-is "Continuing entry complete."))
         (fn [] (let [r (running)]
                  (reset! continued (:id r))
@@ -88,7 +89,13 @@
         (fn [] (a/click! "start-stop"))
         (wait "the second stop" (status-is "Stopping timer complete."))
 
-        (fn [] (a/click! (str "delete-" @continued)))
+        (fn [] (when (a/exists? (str "expand-entry-" @continued))
+                 (a/click! (str "expand-entry-" @continued))))
+        (wait "the continued row" #(a/exists? (str "more-" @continued)))
+        (fn [] (a/click! (str "more-" @continued))
+               (let [win (:owner @tracker/current)]
+                 (qt/invoke! (qt/find win "entry-menu") :hide)
+                 (qt/invoke! (qt/find win "delete-entry") :trigger)))
         (wait "the delete" (status-is "Deleting entry complete."))
         (fn [] (check "K09 the continued entry is gone from Kimai" []
                       (filterv #(= @continued (:id %)) (:entries (server)))))
