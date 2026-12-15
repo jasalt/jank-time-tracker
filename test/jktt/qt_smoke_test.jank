@@ -370,7 +370,31 @@
         (wait "the unlisted task" (fn [] (= "Task t2" (a/text "task"))))
         (fn [] (check "save preserved the task" "t2" (:task-id (running state))))
         (fn [] (check "saved" ["GUI work, revised" false] ((juxt :description :billable) (running state))))
-        (fn [] (a/screenshot! "target/screenshots/running.png"))
+        (fn [] (a/screenshot! "target/screenshots/running.png")
+          (a/type! "description" "Unsaved draft")
+          (a/click! "elapsed"))
+        (wait "ticker opens the start time popup"
+              (fn [] (qt/get (qt/find (:owner @tracker/current) "timer-start-popup") :visible)))
+        (fn [] (check "current start time prefilled" "10:00:00" (a/text "timer-start-time"))
+          (a/type! "timer-start-time" "11:00")
+          (qt-test/key! (qt/find (:owner @tracker/current) "timer-start-time") :return))
+        (wait "future start rejected" (fn [] (= "Start time must not be in the future." (a/text "timer-start-error"))))
+        (fn [] (a/type! "timer-start-time" "09:55")
+          (qt-test/key! (qt/find (:owner @tracker/current) "timer-start-time") :return))
+        (wait "Enter saves the timer start" (status-is "Saving start time complete."))
+        (fn [] (check "start edit keeps the timer running and draft unsaved"
+                      [(at "2026-01-02T09:55:00Z") "GUI work, revised" "Unsaved draft" "00:05:00" "Stop"]
+                      [(:start (running state)) (:description (running state)) (a/text "description")
+                       (a/text "elapsed") (a/text "start-stop")])
+          (a/click! "elapsed"))
+        (wait "reopen the start popup"
+              (fn [] (qt/get (qt/find (:owner @tracker/current) "timer-start-popup") :visible)))
+        (fn [] (a/type! "timer-start-time" "09:50")
+          (qt-test/key! (qt/find (:owner @tracker/current) "timer-start-time") :escape))
+        (wait "Escape closes the start popup"
+              (fn [] (not (qt/get (qt/find (:owner @tracker/current) "timer-start-popup") :visible))))
+        (fn [] (check "Escape did not save the start time" (at "2026-01-02T09:55:00Z") (:start (running state)))
+          (a/type! "description" "GUI work, revised"))
 
         (fn [] (reset! stopped-id (:id (running state)))
           (qt/set! (:owner @tracker/current) :size {:width 660 :height 720}))

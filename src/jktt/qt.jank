@@ -40,6 +40,51 @@
 (defn- button [id text enabled f]
   [:QPushButton {:object-name id :text text :enabled enabled :on {:clicked f}}])
 
+(defn- mount-start-popup! [{:keys [owner state svc] :as ctx} ticker]
+  (let [{:keys [zone now]} (:clock svc)
+        target (atom nil)
+        {:keys [root ids]}
+        (ui/build [:QWidget {:object-name "timer-start-popup" :layout :vbox}
+                   [:QWidget {:layout :hbox}
+                    [:QLabel {:text "Start time"}]
+                    [:QLineEdit {:id :time :object-name "timer-start-time" :maximum-width 110
+                                 :accessible-name "Start time" :tool-tip "HH:MM or HH:MM:SS; Enter to save"}]
+                    [:QLabel {:id :date}]]
+                   [:QLabel {:id :error :object-name "timer-start-error" :visible false}]])
+        save! (fn []
+                (let [{:keys [id start]} @target
+                      text (qt/get (:time ids) :text)
+                      value (editor/parse-inline-time zone start text)
+                      error (cond
+                              (or (:busy @state) (not= @target (get-in @state [:snapshot :running])))
+                              "Timer changed. Close and reopen to edit."
+                              (nil? value) "Enter a valid time (HH:MM or HH:MM:SS)."
+                              (> value (now)) "Start time must not be in the future.")]
+                  (if error
+                    (do (qt/set! (:error ids) :text error)
+                        (qt/set! (:error ids) :visible true)
+                        (qt/invoke! root :adjust-size))
+                    (do (qt/invoke! root :hide)
+                        (when (not= start value) (t/update-start! ctx id value))))))]
+    (native/with [popup QWidget root window QWidget owner]
+                 (cpp/.setParent popup window cpp/Qt.Popup) nil)
+    (qt/on! (:time ids) :return-pressed save!)
+    (fn []
+      (when-let [{:keys [start] :as running} (get-in @state [:snapshot :running])]
+        (when-not (:busy @state)
+          (reset! target running)
+          (qt/set! (:error ids) :visible false)
+          (qt/set! (:time ids) :text (editor/inline-time zone start))
+          (let [date (subs (chrono/format-offset zone start) 0 10)]
+            (qt/set! (:date ids) :text (if (= date (subs (chrono/format-offset zone (now)) 0 10)) "Today" date)))
+          (native/with [popup QWidget root button QWidget ticker input QLineEdit (:time ids)]
+                       (cpp/.adjustSize popup)
+                       (cpp/.move popup (cpp/.mapToGlobal button (cpp/QPoint (cpp/int 0) (cpp/.height button))))
+                       (cpp/.show popup)
+                       (cpp/.setFocus input)
+                       (cpp/.selectAll input)
+                       nil))))))
+
 (defn tracker-view [{:keys [state] :as ctx}]
   (let [{:keys [form busy snapshot status tasks]} @state
         running (some? (:running snapshot))
@@ -81,7 +126,8 @@
       [:QCheckBox {:object-name "billable" :text "Billable" :checked (boolean (:billable form))
                    :enabled (:inputs-enabled c) :on {"clicked(bool)" #(t/set-billable! ctx %)}}]
       [:QWidget {:layout :hbox}
-       [:QLabel {:id :elapsed :object-name "elapsed"}]
+       [:QPushButton {:id :elapsed :object-name "elapsed" :flat true :enabled (and running (not busy))
+                      :accessible-name "Edit timer start time" :tool-tip "Edit start time"}]
        (button "start-stop" (if running "Stop" "Start") (:primary-enabled c) #(t/toggle! ctx))
        (button "save" "Save changes" (:save-enabled c) #(t/save! ctx))]]
      [:QWidget {:layout :hbox} [:QLabel {:text "Recent entries" :stretch 1}]
@@ -328,7 +374,7 @@
     (add-pages! win (ui/root m) (part ctx :reports) (part ctx :projects) (:root prefs))
     (log/watch-status! (:state ctx))
     (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)
-                  elapsed QLabel (:elapsed (ui/ids m))]
+                  elapsed QPushButton (:elapsed (ui/ids m))]
       (cpp/.setWidget area contents)
       ;; Set only the font so the ticker keeps inheriting the system palette.
       (let [font (cpp/QFont (cpp/.font elapsed))]
@@ -336,6 +382,8 @@
         (cpp/.setBold font (cpp/bool true))
         (cpp/.setFont elapsed font))
       nil)
+    (let [ticker (:elapsed (ui/ids m))]
+      (qt/on! ticker :clicked (mount-start-popup! ctx ticker)))
     (qt/on-event! (:scroll (ui/ids m)) :resize
                   (fn [{:keys [width]}]
                     (let [wide? (>= width 760)]

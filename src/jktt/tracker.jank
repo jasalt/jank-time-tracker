@@ -231,6 +231,14 @@
         (resolve-entry-tasks! ctx (:entries snapshot)))
     (apply-snapshot! ctx snapshot)))
 
+(defn update-start! [{:keys [svc state] :as ctx} id start]
+  (mutate! ctx "Saving start time…"
+           #(app/update-running svc {:start start} id)
+           (fn [ctx snapshot]
+             (if (= id (get-in snapshot [:running :id]))
+               (swap! state assoc :snapshot snapshot)
+               (apply-snapshot! ctx snapshot)))))
+
 (defn update-entry! [{:keys [svc] :as ctx} id patch]
   (mutate! ctx "Saving entry…" #(app/update-entry svc id patch) after-entry-edit!))
 

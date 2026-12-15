@@ -213,15 +213,23 @@
     (wrap "stop timer" ((:stop-timer b) workspace-id user-id current (now svc)))))
 
 (defn update-running
-  "Patch the timer fetched for this update; omitted fields and nil tags keep their values."
-  [svc patch]
-  (let [[b {:keys [workspace-id] :as config}] (session svc)
-        current (current! b config)
-        input (merge (select-keys current [:description :project-id :task-id :billable :tags])
-                     (if (nil? (:tags patch)) (dissoc patch :tags) patch))]
-    (validate! input)
-    (wrap "update running timer"
-          ((:update-running-timer b) workspace-id (:id current) (:start current) input))))
+  "Patch the timer fetched for this update; omitted fields and nil tags keep their values.
+  When given an expected ID, refuse to edit a replacement timer."
+  ([svc patch] (update-running svc patch nil))
+  ([svc patch expected-id]
+   (let [[b {:keys [workspace-id] :as config}] (session svc)
+         current (current! b config)
+         start (get patch :start (:start current))
+         input (merge (select-keys current [:description :project-id :task-id :billable :tags])
+                      (select-keys patch [:description :project-id :task-id :billable])
+                      (when (some? (:tags patch)) (select-keys patch [:tags])))]
+     (when (and expected-id (not= expected-id (:id current)))
+       (fail! "The running timer has changed" :no-running-timer))
+     (when (and (contains? patch :start) (not (and (number? start) (<= start (now svc)))))
+       (fail! "Start time must not be in the future" :invalid-input))
+     (validate! input)
+     (wrap "update running timer"
+           ((:update-running-timer b) workspace-id (:id current) start input)))))
 
 (defn continue-entry
   "Start a copy of a completed entry, stopping the running one first.
