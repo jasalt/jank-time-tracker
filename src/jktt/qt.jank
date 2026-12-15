@@ -44,7 +44,8 @@
   (let [{:keys [zone now]} (:clock svc)
         target (atom nil)
         {:keys [root ids]}
-        (ui/build [:QWidget {:object-name "timer-start-popup" :layout :vbox}
+        (ui/build [:QFrame {:object-name "timer-start-popup" :layout :vbox
+                           :style-sheet "QFrame#timer-start-popup { background: palette(window); border: 1px solid palette(mid); }"}
                    [:QWidget {:layout :hbox}
                     [:QLabel {:text "Start time"}]
                     [:QLineEdit {:id :time :object-name "timer-start-time" :maximum-width 110
