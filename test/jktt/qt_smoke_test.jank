@@ -119,6 +119,7 @@
           (let [win (:owner @tracker/current)
                 actions (qt/get (qt/find win "timer-actions") :geometry)
                 ticker (qt/get (qt/find win "elapsed") :geometry)]
+            (check "start button has an icon" true (icons/icon? (qt/find win "start-stop")))
             (check "start button row is above the ticker" true
                    (<= (+ (:y actions) (:height actions)) (:y ticker)))))
         (fn [] (check "projects offered" "No project" (a/text "project"))
@@ -158,19 +159,12 @@
                        width (:width (qt/get (qt/find win "tracker-selectors") :size))]
                    (let [grid (qt/get (qt/find win "tracker-selector-grid") :geometry)]
                      (check "wrapped selectors start at the left edge and use available space"
-                            [0 0 0 (min width 220) (min width 220)]
+                            [0 0 0 width width]
                             [(:x grid) (:x project) (:x task) (:width project) (:width task)]))
                    (check "narrow description aligns with selectors" width
                           (:width (qt/get (qt/find win "tracker-description-row") :geometry)))
-                   (if (= (:y project) (:y task))
-                     (do (check "narrow selectors fit side by side" true
-                                (>= (:x task) (+ (:x project) (:width project))))
-                         (check "narrow selectors fit within their row" true
-                                (<= (+ (:x task) (:width task)) width)))
-                     (do (check "project and task wrap without overlapping" true
-                                (>= (:y task) (+ (:y project) (:height project))))
-                         (check "wrapped selectors respect their maximum width" true
-                                (every? (fn [item] (<= (:width item) (min width 220))) [project task])))))
+                   (check "project and task wrap without overlapping" true
+                          (>= (:y task) (+ (:y project) (:height project)))))
                  (doseq [kind ["project" "task"]]
                    (let [g (fn [part] (qt/get (qt/find win (str "tracker-" kind "-" part)) :geometry))
                          icon (g "icon") controls (g "controls")]
@@ -186,18 +180,31 @@
                              (apply >= (map second @list-sizes))))
                  (reset! list-sizes [(last @list-sizes)])
                  (a/screenshot! "target/screenshots/narrow.png")
-                 (qt/set! win :size {:width 850 :height 720})))
+                 (qt/set! win :size {:width 460 :height 720})))
+        (wait "stacked selectors fill the description width even above 220 px"
+              (fn [] (let [win (:owner @tracker/current)
+                           g (fn [id] (qt/get (qt/find win id) :geometry))
+                           description (g "tracker-description-row")
+                           project (g "tracker-project-group")
+                           task (g "tracker-task-group")]
+                       (and (> (:width description) 220)
+                            (= (:width description) (:width project) (:width task))
+                            (> (:y task) (:y project))))))
+        (fn [] (qt/set! (:owner @tracker/current) :size {:width 850 :height 720}))
         (wait "project and client info returns" (fn [] (a/exists? "context-a")))
         (fn [] (let [win (:owner @tracker/current)
                      project (qt/get (qt/find win "tracker-project-group") :geometry)
                      task (qt/get (qt/find win "tracker-task-group") :geometry)]
                  (let [label (qt/get (qt/find win "tracker-description-label") :geometry)
+                       header (qt/get (qt/find win "tracker-description-header") :geometry)
                        description (qt/get (qt/find win "tracker-description-row") :geometry)]
                    (check "task description label aligns with its field" ["Task description" (:x description)]
-                          [(a/text "tracker-description-label") (:x label)]))
-                 (check "wide description aligns with selectors"
-                        (:width (qt/get (qt/find win "tracker-selectors") :geometry))
-                        (:width (qt/get (qt/find win "tracker-description-row") :geometry)))
+                          [(a/text "tracker-description-label") (+ (:x header) (:x label))]))
+                 (check "wide form reaches its width cap and timer controls align with the ticker"
+                        [446 446 (select-keys (qt/get (qt/find win "elapsed") :geometry) [:x :width])]
+                        [(:width (qt/get (qt/find win "tracker-selectors") :geometry))
+                         (:width (qt/get (qt/find win "tracker-description-row") :geometry))
+                         (select-keys (qt/get (qt/find win "timer-actions") :geometry) [:x :width])])
                  (qt/off-event! (ui/root (tracker/part @tracker/current :rows)) :resize)
                  (check "list dimensions never bounce while widening" true
                         (and (> (count @list-sizes) 1) (apply <= (map first @list-sizes))
@@ -521,7 +528,18 @@
         (fn [] (check "billable unchecked in the form" [false false]
                       [(a/checked? "billable") (get-in @(:state @tracker/current) [:form :billable])]))
         (fn [] (a/type! "description" "GUI work, revised"))
-        (fn [] (check "save visible with edits" true (qt/get (qt/find (:owner @tracker/current) "save") :visible))
+        (fn [] (let [win (:owner @tracker/current)
+                     g (fn [id] (qt/get (qt/find win id) :geometry))
+                     header (g "tracker-description-header")
+                     label (g "tracker-description-label")
+                     field (g "tracker-description-row")
+                     save (g "save")]
+                 (check "save visible with edits" true (qt/get (qt/find win "save") :visible))
+                 (check "save sits beside the description label, flush with the input's right edge"
+                        [(:x field) (+ (:x field) (:width field)) true]
+                        [(:x header) (+ (:x header) (:x save) (:width save))
+                         (and (>= (:x save) (+ (:x label) (:width label)))
+                              (< (+ (:y header) (:y save)) (:y field)))]))
           (a/click! "save"))
         (wait "the save" (status-is "Saving timer complete."))
         (wait "the unlisted task" (fn [] (= "Task t2" (a/text "task"))))
@@ -544,7 +562,7 @@
                                   (> (+ (:y ticker) (:height ticker)) (:y row))))
                            [description selectors]))
             (check "wide ticker only reserves room for its text and padding"
-                   (+ 16 (max (text-width "elapsed-time") (text-width "tracking-since"))) (:width ticker))
+                   (+ 24 (max (text-width "elapsed-time") (text-width "tracking-since"))) (:width ticker))
             (check "ticker shows its start time" "Tracking since 10:00:00" (a/text "tracking-since"))
             (qt-test/press! (qt/find win "elapsed") (+ x (quot width 2)) (+ y (quot height 2)) :left)))
         (wait "clicking the ticker caption opens the start time popup"
@@ -771,7 +789,45 @@
         (fn [] (check "both projects persisted" ["Tracker project" "Inline project"]
                       (mapv :name (take-last 2 (:projects @state))))
           (a/click! "show-tracker")
-          (check "inline creation leaves tracker selection intact" "Tracker project (Acme)" (a/text "project")))]
+          (check "inline creation leaves tracker selection intact" "Tracker project (Acme)" (a/text "project"))
+          (check "pause is hidden when idle" false (a/exists? "pause"))
+          (reset! now (at "2026-01-02T12:00:00Z"))
+          (a/click! "start-stop"))
+        (wait "pause appears for a running timer" (fn [] (and (a/exists? "pause") (= "Pause" (a/text "pause")))))
+        (fn [] (let [win (:owner @tracker/current)
+                     stop (qt/get (qt/find win "start-stop") :geometry)
+                     pause (qt/get (qt/find win "pause") :geometry)]
+                 (check "stop and pause have icons" [true true]
+                        (mapv (fn [id] (icons/icon? (qt/find win id))) ["start-stop" "pause"]))
+                 (check "pause sits beside stop" true
+                        (and (= (:y stop) (:y pause)) (>= (:x pause) (+ (:x stop) (:width stop))))))
+          (reset! stopped-id (:id (running state)))
+          (swap! state assoc-in [:entries @stopped-id :tags] ["keep"])
+          (a/type! "description" "Resume this draft")
+          (swap! now + 60000)
+          (a/click! "pause"))
+        (wait "paused" (status-is "Pausing timer complete."))
+        (fn [] (check "pause closes the segment and preserves unsaved edits" [nil @now "Project creation draft" "Resume this draft"]
+                      [(running state) (get-in @state [:entries @stopped-id :end])
+                       (get-in @state [:entries @stopped-id :description]) (a/text "description")])
+          (swap! now + 120000)
+          (a/click! "refresh"))
+        (wait "refresh while paused" (status-is ""))
+        (fn [] (check "resume has an icon" true (icons/icon? (qt/find (:owner @tracker/current) "pause")))
+          (check "paused ticker stays frozen across refresh" ["00:01:00" "Paused" "Resume"]
+                      [(a/text "elapsed-time") (a/text "tracking-since") (a/text "pause")])
+          (a/click! "pause"))
+        (wait "resumed" (status-is "Resuming timer complete."))
+        (fn [] (check "new segment excludes the pause and keeps the draft and tags" [true @now "Resume this draft" ["keep"] "Pause"]
+                      [(not= @stopped-id (:id (running state))) (:start (running state))
+                       (:description (running state)) (:tags (running state)) (a/text "pause")])
+          (swap! now + 60000)
+          (a/click! "pause"))
+        (wait "paused again" (status-is "Pausing timer complete."))
+        (fn [] (a/click! "start-stop"))
+        (wait "stop clears the pause" (fn [] (= "Start" (a/text "start-stop"))))
+        (fn [] (check "stop while paused leaves no running timer" [nil false "00:00:00"]
+                      [(running state) (a/exists? "pause") (a/text "elapsed-time")]))]
        0)))
   (let [{:keys [pass fail]} @results]
     (println "----")

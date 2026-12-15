@@ -24,7 +24,7 @@
             [jktt.task-dialog :as task-dialog]
             [jktt.tracker :as t]
             [jktt.view-model :as vm])
-  (:include "cstdlib" "cljn_qt/typed.hpp" "QFont" "QFontMetrics"))
+  (:include "cstdlib" "cljn_qt/typed.hpp" "QFont"))
 
 (defonce ^{:doc "The open tracker's ctx, for the REPL and tests. Never
   replaced while its window lives: ctx is created once and widgets created
@@ -87,7 +87,7 @@
                        nil))))))
 
 (defn tracker-view [{:keys [state] :as ctx}]
-  (let [{:keys [form busy snapshot status tasks compact-selectors?] :as s} @state
+  (let [{:keys [form busy snapshot status tasks compact-selectors? paused] :as s} @state
         running (some? (:running snapshot))
         c (vm/controls running busy (boolean (seq (:project-id form))))
         projects (vm/project-options (:projects snapshot))
@@ -100,12 +100,22 @@
     [:QWidget {:layout [:vbox {:spacing 0 :margins 0}]}
      [:QGroupBox {:layout :vbox}
       [:QWidget {:layout [:grid {:margins 0}]}
-       [:QLabel {:object-name "tracker-description-label" :text "Task description" :maximum-width 446 :cell [0 0]}]
-       [:QWidget {:object-name "timer-actions" :layout [:hbox {:margins 0}] :cell [0 1]}
+       [:QWidget {:object-name "tracker-description-header" :minimum-width 1 :maximum-width 446
+                  :layout [:hbox {:margins 0}] :cell [0 0]}
+        [:QLabel {:object-name "tracker-description-label" :text "Task description" :minimum-width 0 :stretch 1}]
+        (when edited?
+          [:QPushButton {:key :save :object-name "save" :text "Save changes"
+                         :enabled (:save-enabled c) :on {:clicked #(t/save! ctx)}}])]
+       [:QWidget {:id :timer-actions :object-name "timer-actions" :layout [:hbox {:margins 0}] :cell [0 1]}
         [:QWidget {:stretch 1}]
-        [:QPushButton {:id :start-stop :object-name "start-stop" :text (if running "Stop" "Start")
+        [:QPushButton {:id :start-stop :key (if (or running paused) :stop :start)
+                      :object-name "start-stop" :text (if (or running paused) "Stop" "Start")
                       :enabled (:primary-enabled c)
                       :on {:clicked #(t/toggle! ctx)}}]
+        (when (or running paused)
+          [:QPushButton {:id :pause :key (if paused :resume :pause) :object-name "pause" :text (if paused "Resume" "Pause")
+                         :enabled (not busy)
+                         :on {:clicked #(if (:paused @state) (t/resume! ctx) (t/pause! ctx))}}])
         [:QWidget {:stretch 1}]]
        [:QWidget {:object-name "tracker-description-row" :maximum-width 446 :layout [:hbox {:spacing 0 :margins 0}]
                   :cell [1 0]}
@@ -113,16 +123,19 @@
                     :enabled (:inputs-enabled c) :on {:text-edited #(t/describe! ctx %)
                                                        :return-pressed #(when-not (completion/popup-open? (qt/find (:owner ctx) "description"))
                                                                           (let [s @state]
-                                                                            (if (:running (:snapshot s))
+                                                                            (cond
+                                                                              (:running (:snapshot s))
                                                                               (when (and (not (:busy s)) (vm/edited? s)) (t/save! ctx))
-                                                                              (t/toggle! ctx))))}}]]
+                                                                              (:paused s) (t/resume! ctx)
+                                                                              :else (t/toggle! ctx))))}}]]
        ;; Keep the grid shrinkable even while both groups occupy one row.
        ;; One breakpoint moves the task group and switches both labels together.
        [:QWidget {:id :selectors :object-name "tracker-selectors" :minimum-width 1 :maximum-width 446
                   :layout [:hbox {:margins 0 :spacing 0}] :cell [2 0]}
         [:QWidget {:object-name "tracker-selector-grid" :minimum-width 1 :stretch 1
-                   :maximum-width (if compact-selectors? 220 446) :layout [:grid {:margins 0 :spacing 6}]}
-        [:QWidget {:object-name "tracker-project-group" :cell [0 0] :maximum-width 220 :layout [:grid {:margins 0 :spacing 4}]}
+                   :layout [:grid {:margins 0 :spacing 6}]}
+        [:QWidget {:object-name "tracker-project-group" :cell [0 0]
+                   :maximum-width (if compact-selectors? 446 220) :layout [:grid {:margins 0 :spacing 4}]}
          [:QPushButton {:id :project-icon :object-name "tracker-project-icon" :flat true :cell [0 0]
                         :maximum-width 16 :maximum-height 16 :accessible-name "Project"}]
          [:QLabel {:object-name "tracker-project-label" :text "Project" :cell [0 1] :visible (not compact-selectors?)}]
@@ -137,7 +150,7 @@
                          :on {:clicked #(project-form/open! ctx (fn [project select?]
                                                                  (t/project-created! ctx project select?)))}}]]]
         [:QWidget {:object-name "tracker-task-group" :cell (if compact-selectors? [1 0] [0 1])
-                   :maximum-width 220 :layout [:grid {:margins 0 :spacing 4}]}
+                   :maximum-width (if compact-selectors? 446 220) :layout [:grid {:margins 0 :spacing 4}]}
          [:QPushButton {:id :task-icon :object-name "tracker-task-icon" :flat true :cell [0 0]
                         :maximum-width 16 :maximum-height 16 :accessible-name "Task / activity"}]
          [:QLabel {:object-name "tracker-task-label" :text "Task / activity" :cell [0 1] :visible (not compact-selectors?)}]
@@ -157,13 +170,9 @@
        [:QCheckBox {:object-name "billable" :text "Billable" :checked (boolean (:billable form))
                     :cell [3 0]
                     :enabled (:inputs-enabled c) :on {"clicked(bool)" #(t/set-billable! ctx %)}}]
-       (when edited?
-         [:QPushButton {:key :save :object-name "save" :text "Save changes"
-                        :cell [3 1]
-                        :enabled (:save-enabled c) :on {:clicked #(t/save! ctx)}}])
        [:QPushButton {:id :elapsed :object-name "elapsed" :flat true :enabled (and running (not busy))
                       :cell [1 1 2 1]
-                      :layout [:vbox {:spacing 0 :margins [8 2 8 2]}]
+                      :layout [:vbox {:spacing 0 :margins [12 2 12 2]}]
                       :accessible-name "Edit timer start time" :tool-tip "Edit start time"}
         [:QLabel {:id :elapsed-time :object-name "elapsed-time" :alignment #{:align-center}}]
         [:QLabel {:id :tracking-since :object-name "tracking-since" :alignment #{:align-center}
@@ -280,18 +289,23 @@
   ((:refresh! (part ctx :reports)))
   (when-let [page (part ctx :projects)] ((:refresh! page)))
   (let [{:keys [entries history running]} (:snapshot @state)
+        paused (:paused @state)
         now ((get-in svc [:clock :now])) zone (get-in svc [:clock :zone])
         ids (ui/ids (part ctx :mount))]
-    (qt/set! (:elapsed-time ids) :text (chrono/format-clock (if running (d/elapsed running now) 0)))
+    (qt/set! (:elapsed-time ids) :text (chrono/format-clock (d/elapsed (or running paused) now)))
     (qt/set! (:tracking-since ids) :text
-             (if running (str "Tracking since " (editor/inline-time zone (:start running))) ""))
-    (qt/set! (:tracking-since ids) :visible (boolean running))
+             (cond running (str "Tracking since " (editor/inline-time zone (:start running)))
+                   paused "Paused"
+                   :else ""))
+    (qt/set! (:tracking-since ids) :visible (boolean (or running paused)))
     ;; QPushButton's size hint doesn't include our two labels.
-    (native/with [ticker QWidget (:elapsed ids)]
+    (native/with [ticker QWidget (:elapsed ids) actions QWidget (:timer-actions ids)]
       (let [size (cpp/.sizeHint (cpp/.layout ticker))
             width (cpp/.width size)]
         (cpp/.setMinimumSize ticker width (cpp/.height size))
-        (cpp/.setMaximumWidth ticker width))
+        (cpp/.setMaximumWidth ticker width)
+        ;; Don't let the button row stretch the timer column at the form's expense.
+        (cpp/.setMaximumWidth actions (cpp/std.max width (cpp/.width (cpp/.sizeHint actions)))))
       nil)
     (qt/set! (:today ids) :text (str "Today: " (chrono/format-clock
                                                 (d/today-total (cond-> (or history entries) running (conj running)) now zone))))))
@@ -308,6 +322,11 @@
 (defn render! [{:keys [state] :as ctx}]
   (let [{:keys [mount rows rows-shown]} @(:parts ctx)]
     (ui/render! mount)
+    (let [{:keys [start-stop pause]} (ui/ids mount)
+          {:keys [snapshot paused]} @state]
+      (doseq [[button icon] [[start-stop (if (or (:running snapshot) paused) :stop :start)]
+                             [pause (if paused :start :pause)]]]
+        (when (and button (not (icons/icon? button))) (icons/install! button icon))))
     (let [input (rows-input @state)]
       (when (not= input @rows-shown)
         (ui/render! rows)
@@ -440,15 +459,6 @@
         (native/with [widget QWidget button]
           (cpp/.setAttribute widget cpp/Qt.WA_TransparentForMouseEvents)
           nil)))
-    ;; Bound the native button width without a stylesheet, which would also
-    ;; replace the platform's vertical padding and button styling.
-    (native/with [button QPushButton (:start-stop (ui/ids m))]
-      (let [metrics (cpp/QFontMetrics (cpp/.font button))
-            text-width (max (cpp/.horizontalAdvance metrics (cpp/cast cpp/QString "Start"))
-                            (cpp/.horizontalAdvance metrics (cpp/cast cpp/QString "Stop")))]
-        (cpp/.setMaximumWidth button (cpp/+ (cpp/cast cpp/int text-width)
-                                            (cpp/* (cpp/int 2) (cpp/.height metrics)))))
-      nil)
     (let [ticker (:elapsed (ui/ids m))]
       (qt/on! ticker :clicked (mount-start-popup! ctx ticker)))
     (qt/on-event! (:selectors (ui/ids m)) :resize

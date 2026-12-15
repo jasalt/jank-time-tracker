@@ -207,10 +207,23 @@
   (let [[b {:keys [workspace-id]}] (session svc)]
     (wrap "start timer" ((:start-timer b) workspace-id input (now svc)))))
 
-(defn stop [svc]
-  (let [[b {:keys [workspace-id user-id] :as config}] (session svc)
-        current (current! b config)]
-    (wrap "stop timer" ((:stop-timer b) workspace-id user-id current (now svc)))))
+(defn resume
+  "Start a new segment without interrupting another running timer."
+  [svc input]
+  (validate! input)
+  (let [[b {:keys [workspace-id user-id]}] (session svc)]
+    (when (wrap "load current timer" ((:current-timer b) workspace-id user-id))
+      (fail! "another timer is already running" :entry-is-running))
+    (wrap "resume timer" ((:start-timer b) workspace-id input (now svc)))))
+
+(defn stop
+  ([svc] (stop svc nil))
+  ([svc expected-id]
+   (let [[b {:keys [workspace-id user-id] :as config}] (session svc)
+         current (current! b config)]
+     (when (and expected-id (not= expected-id (:id current)))
+       (fail! "The running timer has changed" :no-running-timer))
+     (wrap "stop timer" ((:stop-timer b) workspace-id user-id current (now svc))))))
 
 (defn update-running
   "Patch the timer fetched for this update; omitted fields and nil tags keep their values.

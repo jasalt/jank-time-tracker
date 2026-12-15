@@ -73,6 +73,14 @@
       (is (= "more" (:description (:running (app/snapshot s 30)))))
       (is (= now (:end (app/stop s)))))))
 
+(deftest pause-and-resume-guard-against-other-timers
+  (let [entry {:id "other" :description "other device" :start (- now 60000)}
+        state (fake/state [entry])
+        s (svc state)]
+    (is (= "The running timer has changed" (message #(app/stop s "expected"))))
+    (is (= "another timer is already running" (message #(app/resume s {:description "paused"}))))
+    (is (= {"other" entry} (:entries @state)))))
+
 (deftest errors-name-the-step
   (let [state (fake/state)]
     (swap! state assoc-in [:failures :projects] "Fake API returned status 500")

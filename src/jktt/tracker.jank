@@ -65,11 +65,12 @@
     (resolve-entry-tasks! ctx (cond-> (or history entries) running (conj running)))
     (cond
       running
-      (do (swap! state assoc :form (select-keys running [:description :project-id :task-id :billable]))
+      (do (swap! state assoc :paused nil
+                 :form (select-keys running [:description :project-id :task-id :billable]))
           (if (seq (:project-id running))
             (load-tasks! ctx (:project-id running))
             (reset-tasks! ctx)))
-      was-running
+      (and was-running (not (:paused @state)))
       (do (swap! state assoc :form empty-form)
           (reset-tasks! ctx)))))
 
@@ -124,11 +125,34 @@
   [{:keys [svc state confirm-stop!] :as ctx}]
   (cond
     (:busy @state) nil
+    (:paused @state)
+    (do (swap! state assoc :paused nil :form empty-form :status "")
+        (reset-tasks! ctx))
     (not (get-in @state [:snapshot :running]))
     (let [form (:form @state)] (mutate! ctx "Starting timer…" #(app/start svc form)))
     (and confirm-stop! (vm/edited? @state))
     (confirm-stop! (fn [choice] (when (#{:save :discard} choice) (stop! ctx choice))))
     :else (stop! ctx :discard)))
+
+(defn pause!
+  "Finish the current segment and retain the draft for the next one."
+  [{:keys [svc state] :as ctx}]
+  (when-let [{:keys [id]} (get-in @state [:snapshot :running])]
+    (let [stopped (volatile! nil)]
+      (mutate! ctx "Pausing timer…"
+               #(vreset! stopped (app/stop svc id))
+               (fn [ctx snapshot]
+                 (when (and @stopped (not (:running snapshot)))
+                   (swap! state assoc :paused @stopped))
+                 (apply-snapshot! ctx snapshot))))))
+
+(defn resume!
+  "Start a new segment using the paused timer's tags and the current draft."
+  [{:keys [svc state] :as ctx}]
+  (let [{:keys [paused form]} @state]
+    (when paused
+      (mutate! ctx "Resuming timer…"
+               #(app/resume svc (assoc form :tags (:tags paused)))))))
 
 (defn save!
   "Save the form to the running timer."
