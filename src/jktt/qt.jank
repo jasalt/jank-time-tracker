@@ -380,22 +380,39 @@
     (qt/invoke! timer :start)
     timer))
 
-(defn- mount-reports! [{:keys [svc owner] :as ctx} target-ms]
+(defn- mount-reports! [{:keys [svc owner state] :as ctx} target-ms]
   (let [{:keys [zone now]} (:clock svc)
         selection (atom {:preset :this-week})
         today #(chrono/local-date zone (now))
         selected-range #(vm/resolve-range @selection (today))
         report (reports/mount! ctx selected-range target-ms)
-        {:keys [root ids]}
+        root (qt/make :QStackedWidget)
+        loading (qt/make :QLabel {:object-name "reports-loading" :alignment #{:align-center}
+                                  :text "Preparing reports…"})
+        {content :root ids :ids}
         (ui/build [:QWidget {:layout [:vbox {:margins 0}]}
                    [:QWidget {:id :bar :object-name "report-range-row" :layout [:hbox {:margins 0}]}]])
-        refresh! (fn [] (when (qt/get root :visible) ((:refresh! report))))
+        refresh! (fn []
+                   (when (qt/get root :visible)
+                     ;; The clock retries every second. Never wait for a worker on
+                     ;; the GUI thread or paint the chart during offscreen drawing.
+                     (if (some-> (part ctx :report-warm-up) realized?)
+                       (do ((:refresh! report))
+                           (qt/set! root :current-index 1))
+                       (let [{:keys [loaded busy]} @state]
+                         (qt/set! loading :text
+                                  (if (or loaded busy) "Preparing reports…"
+                                      "Could not load data. Retry from Time Tracker."))))))
         picker (range-picker/mount! owner selection today refresh!)]
     (qt/add! (:bar ids) (qt/make :QWidget) {:stretch 1})
     (qt/add! (:bar ids) (:root picker))
     (qt/add! (:bar ids) (:copy report))
     (qt/add! (:bar ids) (qt/make :QWidget) {:stretch 1})
-    (qt/add! root (:root report) {:stretch 1})
+    (qt/add! content (:root report) {:stretch 1})
+    (native/with [stack QStackedWidget root placeholder QWidget loading page QWidget content]
+      (cpp/.addWidget stack placeholder)
+      (cpp/.addWidget stack page)
+      nil)
     {:root root
      ;; Presets follow the date, so midnight moves the button's text too.
      :refresh! (fn [] ((:sync! picker)) (refresh!))
@@ -455,6 +472,22 @@
     (assoc c :suggestions suggestions)))
 
 (defonce ^:private setup-opts (atom {}))
+
+(defn- warm-up-reports! [parts {:keys [zone now]} {:keys [snapshot entry-tasks]}]
+  (let [drawing (chart/warm-up!)
+        model (future
+                ;; Serialize JIT work without waiting on the GUI thread. Only
+                ;; exercise pure calculations; the visible page reads fresh data.
+                @drawing
+                (let [start (chrono/now-ms)
+                      instant (now)
+                      week (vm/resolve-range {:preset :this-week} (chrono/local-date zone instant))]
+                  (vm/report-project-options (:projects snapshot))
+                  (vm/report-client-options (:projects snapshot))
+                  (vm/report-list snapshot instant zone week entry-tasks :project :description
+                                  {:project :all :client :all})
+                  (- (chrono/now-ms) start)))]
+    (swap! parts assoc :chart-warm-up drawing :report-warm-up model)))
 
 (defn- setup! [svc {:keys [title on-ready size window] :as opts}]
   ;; ctx is complete before any view or handler captures it; what's created
@@ -534,8 +567,8 @@
     (qt/show! (if window win shell))
     (t/load! ctx)
     (swap! parts assoc :clock (start-clock! ctx win))
-    ;; Compile the chart's drawing code off the GUI thread (only slow under
-    ;; the JIT), so the first Statistics click doesn't freeze the window.
+    ;; Warm both chart drawing and report calculations off the GUI thread
+    ;; so the first Reports click doesn't have to JIT-compile them.
     ;; Start once the first snapshot is shown: the JIT compiles one thing at a
     ;; time, so an earlier start makes the GUI wait for its own first render.
     ;; The watch stays (a no-op once started): jank deadlocks if a watch
@@ -545,7 +578,7 @@
                  (fn [_ _ _ new]
                    (when (and (:loaded new) (compare-and-set! started false true))
                      ;; Twice later: after the render job this same change queued.
-                     (qt/later! (fn [] (qt/later! #(swap! parts assoc :chart-warm-up (chart/warm-up!)))))))))
+                     (qt/later! (fn [] (qt/later! #(warm-up-reports! parts (:clock svc) new))))))))
     (reset! setup-opts (dissoc opts :on-ready :size :window))
     (when on-ready (on-ready))))
 

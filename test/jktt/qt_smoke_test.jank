@@ -265,8 +265,10 @@
         (fn [] (a/type! "description" "GUI work"))
         (fn [] (check "typing leaves the entry rows alone" (:renders @rows-before)
                       (:renders (ui/stats (tracker/part @tracker/current :rows)))))
-        (fn [] (a/click! "show-reports")
-          (let [win (:owner @tracker/current)]
+        (fn [] (a/click! "show-reports"))
+        (wait "Reports warm-up and first refresh"
+              (fn [] (not (qt/get (qt/find (:owner @tracker/current) "reports-loading") :visible))))
+        (fn [] (let [win (:owner @tracker/current)]
             (check "reports shows histogram and work items together" [false true 1 false true true]
                    [(a/checked? "show-tracker") (a/checked? "show-reports")
                     (qt/get (qt/find win "pages") :current-index)

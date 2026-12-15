@@ -98,6 +98,11 @@ put new widgets in the ctx's `:parts` atom instead
 (see `docs/adr/2026-12-14-one-ctx-per-window.md`). Refresh reloads provider data, not code.
 Handler errors appear in the status line and `@jktt.gui-dev/last-error`.
 
+**JIT startup workaround:** In `gui-dev`, opening Reports immediately used to
+freeze the UI for about 10 seconds. Reports now shows “Preparing reports…” while
+chart drawing and report calculations warm up in the background. You can switch
+tabs while it loads.
+
 ### Fast GUI checks
 
 For layout edits, refresh the view, then check the visible tracker page in `gui-dev`:
