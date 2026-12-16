@@ -4,7 +4,10 @@
   when the palette (dark/light mode) or the screen scale changes."
   (:require [cljn-qt.core :as qt]
             [cljn-qt.native :as native])
-  (:include "cljn_qt/typed.hpp" "QIcon" "QPixmap" "QPainter" "QPen" "QRectF" "QPointF" "cmath"))
+  (:include "cljn_qt/typed.hpp" "QIcon" "QPixmap" "QPainter" "QPen" "QRectF" "QPointF" "QGuiApplication"
+            "QSystemTrayIcon" "cmath"))
+
+(native/defnative QSystemTrayIcon)
 
 ;; Icons are drawing commands on a 16×16 grid, scaled to the button's icon
 ;; size. Commands: [:stroke width round-caps?] [:fill] [:line x1 y1 x2 y2]
@@ -38,11 +41,42 @@
    ;; Gear: a thick ring with eight short, wide teeth and a hole.
    :settings (into [[:stroke 2.4 false] [:circle 8 8 4.1] [:stroke 2.6 false]] spokes)})
 
+(defmacro ^:private draw!
+  "Run drawing `commands` with the QPainter* `painter` on a 16×16 grid scaled
+  to `side` pixels, in the QColor `color` until an [:accent] command switches
+  to the QColor `accent`. A macro: a function parameter has no C++ type to
+  call members on, and a QColor can't live in a volatile."
+  [painter commands side color accent]
+  `(let [p# ~painter
+         side# ~side
+         d# (fn [x#] (cpp/double (double x#)))
+         base# ~color
+         accent# ~accent
+         accented# (volatile! false)]
+     (cpp/.setRenderHint p# cpp/QPainter.Antialiasing)
+     (cpp/.scale p# (d# (/ side# 16.0)) (d# (/ side# 16.0)))
+     (doseq [[op# a# b# c# e#] ~commands]
+       (cond
+         (= op# :accent) (vreset! accented# true)
+         (= op# :stroke) (let [pen# (if @accented# (cpp/QPen accent#) (cpp/QPen base#))]
+                           (cpp/.setWidthF pen# (d# a#))
+                           (cpp/.setCapStyle pen# (if b# cpp/Qt.RoundCap cpp/Qt.FlatCap))
+                           (cpp/.setJoinStyle pen# cpp/Qt.RoundJoin)
+                           (cpp/.setPen p# pen#)
+                           (cpp/.setBrush p# (cpp/QBrush cpp/Qt.NoBrush))
+                           nil)
+         (= op# :fill) (do (cpp/.setPen p# (cpp/QPen cpp/Qt.NoPen))
+                           (cpp/.setBrush p# (if @accented# (cpp/QBrush accent#) (cpp/QBrush base#)))
+                           nil)
+         (= op# :line) (do (cpp/.drawLine p# (cpp/QPointF (d# a#) (d# b#)) (cpp/QPointF (d# c#) (d# e#))) nil)
+         (= op# :circle) (do (cpp/.drawEllipse p# (cpp/QRectF (d# (- a# c#)) (d# (- b# c#)) (d# (* 2 c#)) (d# (* 2 c#)))) nil)
+         (= op# :bar) (do (cpp/.drawRoundedRect p# (cpp/QRectF (d# a#) (d# b#) (d# c#) (d# e#)) (d# 0.5) (d# 0.5))
+                          nil)))))
+
 (defn paint!
   "Draw icon `kind` onto push button `id`. Returns true when the icon is set."
   [id kind]
-  (let [commands (or (shapes kind) (throw (ex-info "jktt.icons: unknown icon" {:kind kind})))
-        d #(cpp/double (double %))]
+  (let [commands (or (shapes kind) (throw (ex-info "jktt.icons: unknown icon" {:kind kind})))]
     (native/with [b QPushButton id]
       (let [side (cpp/.width (cpp/.iconSize b))
             ratio (cpp/.devicePixelRatioF b)
@@ -51,29 +85,41 @@
             color (cpp/.color (cpp/.palette b) cpp/QPalette.ButtonText)]
         (cpp/.setDevicePixelRatio pm ratio)
         (cpp/.fill pm (cpp/QColor cpp/Qt.transparent))
-        (let [painter (cpp/QPainter (cpp/& pm))
-              p (cpp/& painter)]
-          (cpp/.setRenderHint p cpp/QPainter.Antialiasing)
-          (cpp/.scale p (d (/ side 16.0)) (d (/ side 16.0)))
-          (doseq [[op a b2 c e] commands]
-            (cond
-              (= op :stroke) (let [pen (cpp/QPen color)]
-                        (cpp/.setWidthF pen (d a))
-                        (cpp/.setCapStyle pen (if b2 cpp/Qt.RoundCap cpp/Qt.FlatCap))
-                        (cpp/.setJoinStyle pen cpp/Qt.RoundJoin)
-                        (cpp/.setPen p pen)
-                        (cpp/.setBrush p (cpp/QBrush cpp/Qt.NoBrush))
-                        nil)
-              (= op :fill) (do (cpp/.setPen p (cpp/QPen cpp/Qt.NoPen))
-                        (cpp/.setBrush p (cpp/QBrush color))
-                        nil)
-              (= op :line) (do (cpp/.drawLine p (cpp/QPointF (d a) (d b2)) (cpp/QPointF (d c) (d e))) nil)
-              (= op :circle) (do (cpp/.drawEllipse p (cpp/QRectF (d (- a c)) (d (- b2 c)) (d (* 2 c)) (d (* 2 c)))) nil)
-              (= op :bar) (do (cpp/.drawRoundedRect p (cpp/QRectF (d a) (d b2) (d c) (d e)) (d 0.5) (d 0.5))
-                       nil)))
-          (cpp/.end p))
+        (let [painter (cpp/QPainter (cpp/& pm))]
+          (draw! (cpp/& painter) commands side color color)
+          (cpp/.end (cpp/& painter)))
         (cpp/.setIcon b (cpp/QIcon pm))
         (not (cpp/.isNull (cpp/.icon b)))))))
+
+;; Tray icons: the shapes differ as well as the colours, so the state doesn't
+;; depend on telling green from amber. The outline uses the application's
+;; text colour; a panel with a different theme may show it with less contrast.
+(def tray-shapes
+  {:idle (:tracker shapes)
+   :running (into (:tracker shapes) [[:accent] [:fill] [:circle 12.5 12.5 3.3]])
+   :paused (into (:tracker shapes) [[:accent] [:fill] [:bar 9.5 9.5 2 6] [:bar 13 9.5 2 6]])})
+
+(def ^:private tray-accents {:idle "#2e9e5b" :running "#2e9e5b" :paused "#d98c1f"})
+
+(def ^:private tray-sizes [16 22 32 48 64])
+
+(defn tray-icon!
+  "Set the `mode` (:idle :running :paused) icon of the QSystemTrayIcon `id`."
+  [id mode]
+  (let [commands (or (tray-shapes mode) (throw (ex-info "jktt.icons: unknown tray mode" {:mode mode})))]
+    (native/with [tray QSystemTrayIcon id]
+      (let [icon (cpp/QIcon)
+            color (cpp/.color (cpp/QGuiApplication.palette) cpp/QPalette.WindowText)
+            accent (cpp/QColor (cpp/jqt.conv.to_qstring (tray-accents mode)))]
+        (doseq [side tray-sizes]
+          (let [pm (cpp/QPixmap (cpp/int side) (cpp/int side))]
+            (cpp/.fill pm (cpp/QColor cpp/Qt.transparent))
+            (let [painter (cpp/QPainter (cpp/& pm))]
+              (draw! (cpp/& painter) commands side color accent)
+              (cpp/.end (cpp/& painter)))
+            (cpp/.addPixmap icon pm)))
+        (cpp/.setIcon tray icon)
+        (not (cpp/.isNull (cpp/.icon tray)))))))
 
 (defn install!
   "Give button `id` the `kind` icon and keep it in step with the palette."
