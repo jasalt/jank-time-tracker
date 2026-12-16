@@ -86,15 +86,16 @@ jktt-qt
 ```
 
 Use `jktt configure` to save credentials and workspace settings in a private
-configuration file (mode `0600`). Use `jktt config` to inspect the effective
-settings with the API key redacted. See [`src/jktt/config.jank`](src/jktt/config.jank)
-for the file location and supported environment overrides.
+`${XDG_CONFIG_HOME:-~/.config}/jktt/config.edn` (mode `0600`, not encrypted).
+Each provider retains its own account. The last configured account is active.
+Use `jktt config` to inspect it with the API key redacted. Old gtt files and
+credential environment overrides are no longer read; configure accounts afresh.
 
 The desktop **Statistics** page shows hours by local day (Monday–Sunday),
 stacked by client. The colors match the expandable client totals below.
 In **Settings**, enable the optional dashed daily target and adjust its value
-(default 8 hours, 0.25–24 hours). Changes save automatically to a separate
-`config.json.target.json` file beside the provider config. Fixtures keep them
+(default 8 hours, 0.25–24 hours). Changes save automatically in
+`config.edn` alongside the accounts. Fixtures keep them
 in memory only.
 
 The desktop loads history back through the start of the week, including the running timer, while showing only 30 recent entries.
@@ -246,7 +247,7 @@ jktt.clockify, jktt.kimai, jktt.config, jktt.curl ──→ jktt.domain, jktt.ht
 | `src/jktt/app.jank` | The use cases. A service is a backend factory, a config store and a clock |
 | `src/jktt/clockify.jank`, `kimai.jank` | The providers, each a map of functions over a transport |
 | `src/jktt/http.jank`, `curl.jank` | Requests and errors; the libcurl transport (30 s timeout, 8 MiB cap), calling libcurl from jank |
-| `src/jktt/config.jank` | Configuration file and environment overrides |
+| `src/jktt/config.jank` | Private EDN accounts and preferences |
 | `src/jktt/cli.jank` | The `jktt` commands |
 | `src/jktt/view_model.jank` | Toolkit-independent view rules: option labels, entry text, enablement, status lines |
 | `src/jktt/qt.jank` | The cljn-qt window, native scroll integration, combos filled through `:items` and a clock tick independent of row rendering |

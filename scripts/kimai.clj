@@ -55,7 +55,7 @@
     (check! ctx "K01 configure with an invalid token fails" (rejected? ctx (into ["configure"] invalid))))
   (run ctx "config")
   (check! ctx "K01 failed configure saved no usable session"
-          (not (fs/exists? (fs/path (env "HOME") "gtt/config.json"))))
+          (not (fs/exists? (fs/path (env "HOME") "jktt/config.edn"))))
   (let [{:keys [user workspaces]} (apply run ctx "discover" (conj auth "--json"))]
     (check! ctx "K01 discover returns the user and one synthetic scope"
             (and (seq (:id user)) (= ["default"] (mapv :id workspaces)))))
@@ -126,8 +126,8 @@
   (let [{:keys [exit output]} (command ctx ["tasks" "--project" "999999" "--json"] {})]
     (check! ctx "K11 unknown project ID offers no other project's activities"
             (or (not (zero? exit)) (= [] (json/parse-string-strict output)))))
-  (check! ctx "K11 invalid token fails" (rejected? ctx ["status"] {"GTT_API_KEY" "invalid-token"}))
-  (check! ctx "K11 network failure fails" (rejected? ctx ["status"] {"GTT_SERVER_URL" "http://127.0.0.1:9"}))
+  (check! ctx "K11 invalid token fails" (rejected? ctx ["discover" "--api-key" "invalid-token"]))
+  (check! ctx "K11 network failure fails" (rejected? ctx ["discover" "--server-url" "http://127.0.0.1:9" "--api-key" "unused"]))
   (check! ctx "K11 snapshot is consistent after errors" (nil? (:running (snapshot ctx)))))
 
 (defn cli! [ctx project activity]

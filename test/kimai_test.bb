@@ -13,7 +13,10 @@
 
 (deftest replay-cli
   (let [out (str (fs/create-temp-dir))
-        transcript (slurp (str archive "cli-transcript.txt"))
+        transcript (-> (slurp (str archive "cli-transcript.txt"))
+                       (str/replace "GTT_API_KEY=invalid-token jktt status" "jktt discover --api-key invalid-token")
+                       (str/replace "GTT_SERVER_URL=http://127.0.0.1:9 jktt status"
+                                    "jktt discover --server-url http://127.0.0.1:9 --api-key unused"))
         responses (atom (re-seq #"(?ms)^\$ (.*?)\n(.*?)\n\[exit (\d+)\]" transcript))
         home (atom nil)]
     (try

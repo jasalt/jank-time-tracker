@@ -30,7 +30,7 @@ Usage:
   jktt delete <entry-id>
 
 The desktop frontend is a separate command: jktt-qt.
-Configuration is shared with gtt: ${XDG_CONFIG_HOME:-~/.config}/gtt/config.json
+Configuration: ${XDG_CONFIG_HOME:-~/.config}/jktt/config.edn
 ")
 
 ;; --- output -------------------------------------------------------------------

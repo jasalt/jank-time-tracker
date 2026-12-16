@@ -110,12 +110,12 @@
              (:err (run e cmd flag value)))))
     (is (zero? (:exit (run e "discover" "--server-url" "https://old/"))))
     (is (zero? (:exit (run e "configure" "--server-url" "https://new" "--api-key" "fresh"))))
-    (is (= "fresh" (:api-key @(:state (:store e)))))))
+    (is (= "fresh" (:api-key ((:load (:store e))))))))
 
 (deftest configure-resolves-an-explicit-workspace-name
   (let [e (env [] (assoc fake/config :workspace-id "old" :workspace-name "Old"))]
     (is (zero? (:exit (run e "configure" "--workspace-name" "Fake"))))
-    (is (= "w1" (:workspace-id @(:state (:store e)))))
+    (is (= "w1" (:workspace-id ((:load (:store e))))))
     (is (= 1 (:exit (run e "configure" "--workspace-name" "Typo"))))))
 
 (deftest configure-discovers
@@ -123,4 +123,4 @@
     (is (= "Error: --api-key is required for initial configuration\n" (:err (run e "configure"))))
     (is (= "configured scope Fake (w1) for user u1\n" (:out (run e "configure" "--api-key" "k"))))
     (is (= {:provider "clockify" :server-url "" :api-key "k" :user-id "u1" :workspace-id "w1" :workspace-name "Fake"}
-           @(:state (:store e))))))
+           ((:load (:store e)))))))

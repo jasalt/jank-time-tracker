@@ -120,7 +120,7 @@
                         :workspace-id "default" :workspace-name "K"})
     (is (= {:provider "kimai" :server-url "https://k" :api-key "t" :user-id "1"
             :workspace-id "default" :workspace-name "K"}
-           @(:state store)))))
+           ((:load store))))))
 
 (deftest registry
   (let [backends (app/registry identity)]
