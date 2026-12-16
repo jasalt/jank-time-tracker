@@ -1,14 +1,22 @@
 (ns jktt.settings
   (:require [cljn-qt.core :as qt]
             [cljn-qt.ui :as ui]
+            [cljn-qt.native :as native]
+            [jktt.accounts :as accounts]
             [jktt.config :as config]
-            [jktt.tools :as tools]))
+            [jktt.tools :as tools])
+  (:include "cljn_qt/typed.hpp"))
 
-(defn mount! [configs zone]
-  (let [{:keys [initial save]} (config/target-store configs)
+(defn mount! [{:keys [svc] :as ctx} rebuild!]
+  (let [zone (get-in svc [:clock :zone])
+        scroll (qt/make :QScrollArea {:widget-resizable true})
+        {:keys [initial save]} (config/target-store (:configs svc))
         prefs (atom initial)
         {:keys [root ids]}
         (ui/build [:QWidget {:layout :vbox}
+                   [:QGroupBox {:id :accounts :title "Accounts" :layout :vbox}
+                    [:QLabel {:text "Connect an account to start tracking. You can save both providers."
+                              :word-wrap true :visible (empty? (:account svc))}]]
                    [:QGroupBox {:title "View options" :object-name "view-options" :layout :vbox}
                     [:QGroupBox {:title "Statistics" :object-name "statistics-options" :layout :vbox}
                      [:QCheckBox {:id :enabled :object-name "target-enabled"
@@ -34,7 +42,9 @@
                                       (qt/set! (:hours ids) :enabled enabled)
                                       (change! :enabled enabled)))
     (qt/on! (:hours ids) :value-changed #(change! :hours %))
-    {:root root
+    (accounts/mount! (:accounts ids) ctx rebuild!)
+    (native/with [area QScrollArea scroll contents QWidget root] (cpp/.setWidget area contents) nil)
+    {:root scroll
      :viewport! (fn [width height]
                   (qt/set! (:viewport ids) :text (str "Window viewport: " width " × " height " px")))
      :target-ms (fn [] (when (:enabled @prefs) (long (* 3600000 (:hours @prefs)))))}))

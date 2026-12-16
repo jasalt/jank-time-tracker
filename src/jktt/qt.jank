@@ -492,11 +492,16 @@
                   (- (chrono/now-ms) start)))]
     (swap! parts assoc :chart-warm-up drawing :report-warm-up model)))
 
+(declare rebuild!)
+
 (defn- setup! [svc {:keys [title on-ready size window] :as opts}]
   ;; ctx is complete before any view or handler captures it; what's created
   ;; afterwards goes in its :parts atom. See
   ;; docs/adr/2026-12-14-one-ctx-per-window.md.
-  (let [shell (or window (qt/make :QWidget {:window-title (or title "Jank Time Tracker")
+  (let [account ((get-in svc [:configs :load]))
+        ;; Bind outstanding work to this window's account, even after switching.
+        svc (assoc svc :account account)
+        shell (or window (qt/make :QWidget {:window-title (or title "Jank Time Tracker")
                                            :layout :vbox :size (or size {:width 450 :height 720})}))
         win (:root (ui/build [:QWidget {:layout [:vbox {:margins 0}]}] shell))
         ctx (assoc (t/tracker svc win)
@@ -506,7 +511,7 @@
         parts (:parts ctx)
         m (ui/mount! nil #(tracker-view ctx))
         rows (ui/mount! nil #(recent-view ctx))
-        prefs (settings/mount! (:configs svc) (get-in svc [:clock :zone]))
+        prefs (settings/mount! ctx #(qt/later! (fn [] (when (identical? ctx @current) (rebuild!)))))
         queued (atom false)]
     (swap! parts assoc :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx)))
            :entry-menu (entry-menu/make! ctx)
@@ -568,7 +573,11 @@
                                  (render! ctx))))))
     (render! ctx)
     (qt/show! (if window win shell))
-    (t/load! ctx)
+    (if (d/complete? account)
+      (t/load! ctx)
+      (do (doseq [name ["show-tracker" "show-reports" "show-projects"]]
+            (qt/set! (qt/find win name) :enabled false))
+          (qt/invoke! (qt/find win "show-settings") :click)))
     (swap! parts assoc :clock (start-clock! ctx win))
     ;; After the first render so the tray starts with the loaded state. Nil
     ;; where no tray is hosted (offscreen tests, bare sessions).

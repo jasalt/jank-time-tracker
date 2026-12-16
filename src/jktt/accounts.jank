@@ -1,0 +1,133 @@
+(ns jktt.accounts
+  "One credential editor per provider; only verified logins can be saved."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.task :as task]
+            [cljn-qt.ui :as ui]
+            [jktt.app :as app]))
+
+(defn- card [provider title]
+  (let [kimai? (= provider "kimai")
+        field (fn [id] {:id id :object-name (str provider "-" (name id))})
+        button (fn [id text] [:QPushButton (assoc (field id) :text text)])]
+    [:QGroupBox {:layout :vbox :title title}
+     [:QLabel (assoc (field :summary) :word-wrap true :text-format :plain-text)]
+     [:QWidget {:id :actions :layout [:hbox {:margins 0}]}
+      (button :edit "Configure") (button :use "Use account") (button :remove "Remove")]
+     [:QWidget {:id :editor :layout [:vbox {:margins 0}]}
+      [:QLineEdit (assoc (field :server) :placeholder-text "https://kimai.example.com" :visible kimai?)]
+      [:QLabel {:text (if kimai? "API token · Kimai profile → API access" "API key · Clockify profile settings")}]
+      [:QLineEdit (assoc (field :secret) :echo-mode :password)]
+      [:QComboBox (field :workspace)]
+      [:QWidget {:layout [:hbox {:margins 0}]}
+       (button :test "Test connection") (button :cancel "Cancel")]
+      [:QWidget {:layout [:hbox {:margins 0}]}
+       (button :save "Save") (button :activate "Save & use")]]
+     [:QLabel (assoc (field :message) :word-wrap true :text-format :plain-text)]
+     [:QWidget {:id :confirmation :layout [:hbox {:margins 0}]}
+      (button :confirm "Continue") (button :back "Cancel")]]))
+
+(defn- connection-error [e]
+  (let [{:keys [kind status]} (ex-data e)]
+    (cond
+      (#{401 403} status) "Access denied. Check the API key or token."
+      (= 404 status) "API not found. Check the server URL."
+      (= :invalid-input kind) (ex-message e)
+      (= :decode kind) "Unexpected API response. Check the server URL."
+      status (str "Connection failed (HTTP " status ").")
+      :else "Connection failed. Check the address, network and certificate.")))
+
+(defn- card! [parent {:keys [svc state owner]} rebuild! provider title]
+  (let [{:keys [ids root]} (ui/build (card provider title) parent)
+        configs (:configs svc)
+        active? (= provider (get-in svc [:account :provider]))
+        saved (atom (get-in ((:read configs)) [:accounts provider]))
+        verified (atom nil)
+        pending (atom nil)
+        visible! (fn [id show?] (qt/set! (ids id) :visible (boolean show?)))
+        message! (fn [text] (qt/set! (:message ids) :text text) (visible! :message (seq text)))
+        clear! (fn [& _] (reset! verified nil) (visible! :workspace false) (message! ""))
+        display! (fn [editing?]
+                   (let [{:keys [user-name user-id workspace-name server-url]} @saved]
+                     (qt/set! (:summary ids) :text
+                              (if @saved (str (if active? "Active" "Saved") " · " (or user-name user-id)
+                                              " · " (if (= provider "kimai") server-url workspace-name))
+                                  "Not configured"))
+                     (qt/set! (:edit ids) :text (if @saved "Edit" "Configure"))
+                     (visible! :use (and @saved (not active?)))
+                     (visible! :remove @saved)
+                     (visible! :actions (not editing?))
+                     (visible! :editor editing?)
+                     (visible! :confirmation false)
+                     (visible! :save (and (seq (:account svc)) (not active?)))
+                     (qt/set! (:server ids) :text (or server-url ""))
+                     (qt/set! (:secret ids) :text "")
+                     (qt/set! (:secret ids) :placeholder-text (if @saved "Leave blank to keep existing" "Required"))
+                     (clear!)))
+        apply! (fn [operation]
+                 (if (or (:busy @state) (:project-saving @state))
+                   (message! "Wait for the current operation to finish.")
+                   (try (operation)
+                        (catch cpp/jank.runtime.object_ref _ (message! "Could not save account settings.")))))
+        ask! (fn [text operation]
+               (reset! pending operation)
+               (message! (str text " Any running timer will continue. Local drafts and paused state will be discarded."))
+               (visible! :confirmation true)
+               (qt/set! (:actions ids) :enabled false)
+               (qt/set! (:editor ids) :enabled false))
+        save! (fn [account activate?]
+                (let [save (fn [] (app/save-config svc account :activate? activate?)
+                             (reset! saved account)
+                             (display! false)
+                             (when activate? (rebuild!)))]
+                  (if (and activate? (seq (:account svc)))
+                    (ask! (str "Use " title "?") save)
+                    (apply! save))))]
+    (letfn [(finish! [action {:keys [account workspaces selected] :as result}]
+              (reset! verified result)
+              (message! (str "Connected as " (:user-name account) (when-not selected ". Choose a workspace.")))
+              (when (> (count workspaces) 1)
+                (visible! :workspace true)
+                (qt/set-items! (:workspace ids) (mapv :name workspaces))
+                (qt/set! (:workspace ids) :current-index
+                         (or (first (keep-indexed (fn [i w] (when (= w selected) i)) workspaces)) -1)))
+              (when (and selected (not= action :test))
+                (save! (assoc account :workspace-id (:id selected) :workspace-name (:name selected))
+                       (not= action :save))))
+            (verify! [action]
+              (when (= action :use) (display! true))
+              (let [host (qt/get (:server ids) :text) key (qt/get (:secret ids) :text)]
+                (if-let [{:keys [workspaces] :as result} (when-not (= action :test) @verified)]
+                  (finish! action (if (> (count workspaces) 1)
+                                    (assoc result :selected (get workspaces (qt/get (:workspace ids) :current-index))) result))
+                  (do (message! "Connecting…")
+                      (qt/set! parent :enabled false)
+                      (task/start! (fn [_] (app/verify-account svc provider host key @saved))
+                                   {:owner owner :on-done #(finish! action %)
+                                    :on-error #(message! (connection-error %))
+                                    :on-finished (fn [_] (qt/set! parent :enabled true))})))))]
+      (doseq [id [:test :activate :save :use]] (qt/on! (ids id) :clicked #(verify! id))))
+    (doseq [id [:secret :server]] (qt/on! (ids id) :text-changed clear!))
+    (qt/on! (:edit ids) :clicked #(display! true))
+    (qt/on! (:cancel ids) :clicked #(display! false))
+    (qt/on! (:remove ids) :clicked
+            (fn [] (ask! (str "Remove the saved " title " account?")
+                         (fn []
+                           ((:change! configs) (fn [doc] (cond-> (update doc :accounts dissoc provider)
+                                                           active? (dissoc :active))))
+                           (reset! saved nil)
+                           (display! false)
+                           (when active? (rebuild!))))))
+    (doseq [id [:confirm :back]]
+      (qt/on! (ids id) :clicked
+              (fn []
+                (qt/set! (:actions ids) :enabled true)
+                (qt/set! (:editor ids) :enabled true)
+                (visible! :confirmation false)
+                (message! "")
+                (when (= id :confirm) (apply! @pending))
+                (reset! pending nil))))
+    (display! false)))
+
+(defn mount! [parent ctx rebuild!]
+  (card! parent ctx rebuild! "clockify" "Clockify")
+  (card! parent ctx rebuild! "kimai" "Kimai"))

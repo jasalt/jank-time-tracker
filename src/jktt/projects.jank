@@ -122,10 +122,12 @@
                                                     ((get-in svc [:clock :now]))))
         save! (fn [work done]
                 (qt/set! (:root ids) :enabled false)
+                (swap! state assoc :project-saving true)
                 (message! "Saving…")
                 (task/start! (fn [_] (work))
                              {:owner owner :on-done (fn [result] (done result) (message! "Saved."))
-                              :on-error error! :on-finished (fn [_] (qt/set! (:root ids) :enabled true))}))
+                              :on-error error! :on-finished (fn [_] (swap! state dissoc :project-saving)
+                                                               (qt/set! (:root ids) :enabled true))}))
         rename! (fn [tid field]
                   (let [pid (get-in @model [:project :id])
                         name (str/trim (qt/get (qt/find (:tasks ids) field) :text))

@@ -902,7 +902,20 @@
                  (check "tray stop used the Stop path" ["Jank Time Tracker · No timer running" false]
                         [(qt/get (:tray @tray-under-test) :tool-tip) (qt/get (tray-object "tray-stop") :enabled)])
                  ((:dispose! @tray-under-test))
-                 (qt/destroy! (:tray @tray-under-test))))]
+                 (qt/destroy! (:tray @tray-under-test))))
+        (fn [] (a/click! "show-settings")
+          (a/click! "kimai-edit")
+          (a/type! "kimai-server" "https://kimai.example")
+          (a/type! "kimai-secret" "fixture-token")
+          (a/click! "kimai-save"))
+        (wait "saved inactive Kimai" (fn [] (= "Saved · Ann · https://kimai.example" (a/text "kimai-summary"))))
+        (fn [] (check "save leaves Clockify active" "clockify" (:provider (app/config svc)))
+          (a/click! "kimai-use"))
+        (wait "confirm account switch" (fn [] (qt/get (qt/find (:owner @tracker/current) "kimai-confirm") :visible)))
+        (fn [] (a/click! "kimai-confirm"))
+        (wait "new account loaded" (fn [] (and (= "kimai" (get-in @tracker/current [:svc :account :provider]))
+                                               (:loaded @(:state @tracker/current)))))
+        (fn [] (check "Clockify still saved" fake/config (get-in ((get-in svc [:configs :read])) [:accounts "clockify"])))]
        0)))
   (let [{:keys [pass fail]} @results]
     (println "----")

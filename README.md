@@ -85,7 +85,19 @@ jktt delete <entry-id>
 jktt-qt
 ```
 
-Use `jktt configure` to save credentials and workspace settings in a private
+On first launch the desktop opens **Settings → Accounts**. Choose Configure,
+enter the Kimai server URL and API token or a Clockify API key, then choose
+**Save & use**. If Clockify returns several workspaces, select one before
+saving. **Save** keeps a second account without switching. **Use account**
+verifies it again before switching; switching discards local drafts and paused
+state but never stops a server timer. To edit without replacing a key, leave
+its field blank. Changing Kimai servers requires entering a token again.
+
+The CLI can also switch with `jktt configure --provider kimai` or
+`jktt configure --provider clockify` once saved. A running desktop keeps its
+current account until switched in Settings or restarted.
+
+Both interfaces save credentials and workspace settings in a private
 `${XDG_CONFIG_HOME:-~/.config}/jktt/config.edn` (mode `0600`, not encrypted).
 Each provider retains its own account. The last configured account is active.
 Use `jktt config` to inspect it with the API key redacted. Old gtt files and
