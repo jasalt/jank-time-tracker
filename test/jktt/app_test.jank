@@ -8,6 +8,21 @@
 (defn- at [text] (chrono/parse-timestamp text))
 (defn- message [f] (try (f) nil (catch cpp/jank.runtime.object_ref e (ex-message e))))
 
+(deftest account-discovery
+  (let [store (config/memory-store fake/config)
+        service (app/service (fn [_] {:current-user (fn [] {:id "2" :name "Alice"})
+                                      :workspaces (fn [] [{:id "a"} {:id "b"}])}) store)
+        pinned (assoc service :account (app/config service))
+        saved {:provider "kimai" :api-key "token" :server-url "https://old" :user-id "2" :workspace-id "b"}
+        check #(app/verify-account service "kimai" %1 %2 saved)]
+    (is (= "Enter an API key or token." (message #(check "https://new" ""))))
+    (is (= "b" (get-in (check "https://old/" "") [:selected :id])))
+    (is (nil? (:selected (check "https://new" "new"))))
+    (is (= fake/config (app/config service)))
+    (app/save-config service saved)
+    (is (= "kimai" (:provider (app/config service))))
+    (is (= fake/config (app/config pinned)))))
+
 (def now (at "2026-01-02T10:00:00Z"))
 
 (defn- svc

@@ -124,3 +124,11 @@
     (is (= "configured scope Fake (w1) for user u1\n" (:out (run e "configure" "--api-key" "k"))))
     (is (= {:provider "clockify" :server-url "" :api-key "k" :user-id "u1" :workspace-id "w1" :workspace-name "Fake"}
            ((:load (:store e)))))))
+
+(deftest switch-saved-providers
+  (let [e (env [])]
+    (is (zero? (:exit (run e "configure" "--provider" "kimai" "--server-url" "https://example" "--api-key" "second"))))
+    (is (zero? (:exit (run e "configure" "--provider" "clockify"))))
+    (is (= (:api-key fake/config) (:api-key ((:load (:store e))))))
+    (is (zero? (:exit (run e "configure" "--provider" "kimai"))))
+    (is (= "second" (:api-key ((:load (:store e))))))))

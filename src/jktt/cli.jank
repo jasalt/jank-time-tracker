@@ -191,14 +191,20 @@ Configuration: ${XDG_CONFIG_HOME:-~/.config}/jktt/config.edn
   (when (and (target-changed? c f) (str/blank? (get f "api-key")))
     (fail! "--api-key is required when changing provider or server")))
 
+(defn- selected-account [svc flags]
+  (let [provider (some-> (get flags "provider") str/trim str/lower-case)]
+    (or (when (seq provider) (get-in ((get-in svc [:configs :read])) [:accounts provider]))
+        (app/config svc))))
+
 (defn- configure [svc args]
   (let [f (:values (parse-flags "configure" configure-flags args))
         given #(let [v (get f %)] (when (seq v) v))
-        c (app/config svc)
+        c (selected-account svc f)
         _ (check-credentials! c f)
-        changed? (target-changed? c f)
+        changed? (or (target-changed? c f) (and (given "api-key") (not= (given "api-key") (:api-key c))))
         c (cond-> c
-            changed? (assoc :user-id "" :workspace-id "" :workspace-name "")
+            changed? (dissoc :user-name :user-id :workspace-id :workspace-name)
+            (and (given "provider") (not= (given "provider") (:provider c))) (dissoc :server-url)
             (given "provider") (assoc :provider (given "provider"))
             (given "server-url") (assoc :server-url (given "server-url"))
             (given "api-key") (assoc :api-key (given "api-key"))
@@ -223,7 +229,7 @@ Configuration: ${XDG_CONFIG_HOME:-~/.config}/jktt/config.edn
 
 (defn- discover [svc args json?]
   (let [f (:values (parse-flags "discover" discover-flags args))
-        c (app/config svc)
+        c (selected-account svc f)
         _ (check-credentials! c f)
         c (cond-> c
             (seq (get f "provider")) (assoc :provider (get f "provider"))

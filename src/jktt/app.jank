@@ -41,7 +41,7 @@
 
 (defn- now [svc] ((get-in svc [:clock :now])))
 
-(defn config [svc] ((get-in svc [:configs :load])))
+(defn config [svc] (or (:account svc) ((get-in svc [:configs :load]))))
 
 (defn- normalize [config]
   (let [trimmed #(str/trim (or (get config %) ""))
@@ -51,7 +51,7 @@
            :server-url (str/replace (trimmed :server-url) #"/+$" "")
            :api-key (trimmed :api-key))))
 
-(defn save-config [svc config]
+(defn save-config [svc config & {:keys [activate?] :or {activate? true}}]
   (let [config (-> (normalize config)
                    (update :user-id #(str/trim (or % "")))
                    (update :workspace-id #(str/trim (or % "")))
@@ -61,7 +61,7 @@
       (fail! (str "unsupported provider \"" (:provider config) "\"") :invalid-input))
     (when (and (= d/kimai (:provider config)) (empty? (:server-url config)))
       (fail! "Kimai server URL is required" :invalid-input))
-    ((get-in svc [:configs :save]) config)))
+    ((get-in svc [:configs :save-account!]) config activate?)))
 
 (defn discover
   "{:user :workspaces} for a config not yet saved."
@@ -71,6 +71,27 @@
     (let [backend ((:backends svc) config)]
       {:user (wrap "load current user" ((:current-user backend)))
        :workspaces (wrap "load workspaces" ((:workspaces backend)))})))
+
+(defn verify-account
+  "Resolve an unsaved login. Never reuse a saved token for a different host."
+  [svc provider server key saved]
+  (let [candidate (normalize {:provider provider :server-url server :api-key key})
+        same? (and (= provider (:provider saved))
+                   (= (:server-url candidate) (:server-url (normalize saved))))
+        login (if (and same? (empty? (:api-key candidate)))
+                (assoc candidate :api-key (:api-key saved)) candidate)]
+    (when (str/blank? (:api-key login)) (fail! "Enter an API key or token." :invalid-input))
+    (when (and (= provider d/kimai)
+               (not (re-matches #"https?://[^@?#/\s]+(/[^?#\s]*)?" (:server-url login))))
+      (fail! "Enter a Kimai server URL, e.g. https://kimai.example.com." :invalid-input))
+    (let [{:keys [user workspaces]} (discover svc login)]
+      (when (str/blank? (:id user)) (fail! "No user ID returned." :decode))
+      (when-not (seq workspaces) (fail! "No workspaces available." :invalid-input))
+      {:account (assoc login :user-id (:id user) :user-name (or (not-empty (:name user)) (:email user) (:id user)))
+       :workspaces workspaces
+       :selected (or (when (and same? (= (:id user) (:user-id saved)))
+                       (first (filter #(= (:workspace-id saved) (:id %)) workspaces)))
+                     (when (= 1 (count workspaces)) (first workspaces)))})))
 
 (defn- session
   "[backend config] for the saved configuration."
