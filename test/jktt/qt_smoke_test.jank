@@ -17,6 +17,7 @@
             [jktt.icons :as icons]
             [jktt.qt :as tracker]
             [jktt.tools :as tools]
+            [jktt.tray :as tray]
             [jktt.view-model :as vm])
   (:include "cstdlib" "QApplication" "QClipboard" "cljn_qt/typed.hpp"))
 
@@ -45,6 +46,8 @@
     (qt/later! qt/quit!)))
 
 (def ^:private stopped-id (atom nil))
+(def ^:private tray-under-test (atom nil))
+(defn- tray-object [name] (qt/find (:owner @tracker/current) name))
 (def ^:private now (atom 0))
 
 (defn- at [text] (chrono/parse-timestamp text))
@@ -869,7 +872,37 @@
         (fn [] (a/click! "start-stop"))
         (wait "stop clears the pause" (fn [] (= "Start" (a/accessible-name "start-stop"))))
         (fn [] (check "stop while paused leaves no running timer" [nil false "00:00:00"]
-                      [(running state) (a/exists? "pause") (a/text "elapsed-time")]))]
+                      [(running state) (a/exists? "pause") (a/text "elapsed-time")])
+          (check "no tray is hosted offscreen" [false nil]
+                 [(tray/available?) (tray/make! @tracker/current)])
+          (reset! tray-under-test (tray/make! @tracker/current :force true))
+          (let []
+            (check "idle tray" ["Jank Time Tracker · No timer running" "Stop timer" false]
+                   [(qt/get (:tray @tray-under-test) :tool-tip) (qt/get (tray-object "tray-stop") :text)
+                    (qt/get (tray-object "tray-stop") :enabled)]))
+          (a/click! "start-stop"))
+        (wait "timer started for the tray" (status-is "Starting timer complete."))
+        (fn [] (let [update! (:update! @tray-under-test)]
+                 (update!)
+                 (check "running tray names the project" ["Jank Time Tracker · No project · 0m"
+                                                         "Stop “No project”" true]
+                        [(qt/get (:tray @tray-under-test) :tool-tip) (qt/get (tray-object "tray-stop") :text)
+                         (qt/get (tray-object "tray-stop") :enabled)])
+                 (swap! now + 125000)
+                 (update!)
+                 (check "tooltip follows the clock by the minute" "Jank Time Tracker · No project · 2m"
+                        (qt/get (:tray @tray-under-test) :tool-tip))
+                 (qt/set! (:window @tracker/current) :visible false)
+                 (qt/invoke! (tray-object "tray-show") :trigger)
+                 (check "Show window brings the window back" true (qt/get (:window @tracker/current) :visible))
+                 (qt/invoke! (tray-object "tray-stop") :trigger)))
+        (wait "tray stop" (fn [] (and (nil? (running state)) (= "Start" (a/accessible-name "start-stop")))))
+        (fn [] (let []
+                 ((:update! @tray-under-test))
+                 (check "tray stop used the Stop path" ["Jank Time Tracker · No timer running" false]
+                        [(qt/get (:tray @tray-under-test) :tool-tip) (qt/get (tray-object "tray-stop") :enabled)])
+                 ((:dispose! @tray-under-test))
+                 (qt/destroy! (:tray @tray-under-test))))]
        0)))
   (let [{:keys [pass fail]} @results]
     (println "----")

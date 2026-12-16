@@ -23,6 +23,7 @@
             [jktt.reports :as reports]
             [jktt.task-dialog :as task-dialog]
             [jktt.tracker :as t]
+            [jktt.tray :as tray]
             [jktt.view-model :as vm])
   (:include "cstdlib" "cljn_qt/typed.hpp" "QFont"))
 
@@ -308,6 +309,7 @@
      [:QWidget {:stretch 1}]]))
 
 (defn- clock! [{:keys [svc state] :as ctx}]
+  (when-let [tray (part ctx :tray)] ((:update! tray)))
   ((:refresh! (part ctx :reports)))
   (when-let [page (part ctx :projects)] ((:refresh! page)))
   (let [{:keys [entries history running]} (:snapshot @state)
@@ -568,6 +570,9 @@
     (qt/show! (if window win shell))
     (t/load! ctx)
     (swap! parts assoc :clock (start-clock! ctx win))
+    ;; After the first render so the tray starts with the loaded state. Nil
+    ;; where no tray is hosted (offscreen tests, bare sessions).
+    (swap! parts assoc :tray (tray/make! ctx))
     ;; Warm both chart drawing and report calculations off the GUI thread
     ;; so the first Reports click doesn't have to JIT-compile them.
     ;; Start once the first snapshot is shown: the JIT compiles one thing at a
@@ -583,10 +588,11 @@
     (reset! setup-opts (dissoc opts :on-ready :size :window))
     (when on-ready (on-ready))))
 
-(defn- drop-content! [{:keys [state owner]}]
+(defn- drop-content! [{:keys [state owner parts]}]
   (doseq [key [::render ::log/status ::suggestions ::warm-up]]
     (remove-watch state key))
   (reset! current nil)
+  (when-let [tray (get @parts :tray)] ((:dispose! tray)))
   ;; Qt defers deletion. Remove the old root from layout immediately.
   (qt/set! owner :visible false)
   (qt/destroy! owner))

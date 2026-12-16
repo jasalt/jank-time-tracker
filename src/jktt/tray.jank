@@ -1,0 +1,98 @@
+(ns jktt.tray
+  "System tray icon with a menu. Qt registers it as a StatusNotifierItem on
+  KDE and other desktops that host them, so there is no D-Bus code here.
+  Where no tray is hosted (offscreen, a bare Wayland session) nothing is
+  created and the window behaves as before."
+  (:require [cljn-qt.core :as qt]
+            [cljn-qt.native :as native]
+            [jktt.icons :as icons]
+            [jktt.tracker :as t]
+            [jktt.view-model :as vm])
+  (:include "cljn_qt/typed.hpp" "QSystemTrayIcon" "QMenu" "QAction"))
+
+(native/defnative QSystemTrayIcon)
+(native/defnative QMenu)
+(native/defnative QAction)
+(native/defctor QSystemTrayIcon [QObject*])
+(native/defctor QMenu [QWidget*])
+;; ActivationReason isn't a registered Qt enum: the handler gets its integer.
+(native/defsignal QSystemTrayIcon activated)
+
+(def ^:private trigger 3)   ; QSystemTrayIcon::Trigger, a left click
+
+(defn available?
+  "Whether a tray is hosted right now."
+  []
+  (cpp/QSystemTrayIcon.isSystemTrayAvailable))
+
+(defn show-window!
+  "Bring the window back from the tray, minimized or behind others. Wayland
+  compositors may only flag it as wanting attention: a tray click carries no
+  activation token."
+  [{:keys [window]}]
+  (when (and window (qt/alive? window))
+    (native/with [w QWidget window]
+      (if (cpp/.isMinimized w) (cpp/.showNormal w) (cpp/.show w))
+      (cpp/.raise w)
+      (cpp/.activateWindow w)
+      nil)))
+
+(defn stop!
+  "Stop or finish the timer through the same path as the Stop button, so an
+  edited draft still asks first. The window is shown so that dialog, or an
+  error, can be seen."
+  [{:keys [state] :as ctx}]
+  (let [{:keys [snapshot paused busy]} @state]
+    (when (and (not busy) (or (:running snapshot) paused))
+      (show-window! ctx)
+      (t/toggle! ctx))))
+
+(defn- menu-action! [menu text object-name]
+  (let [action (native/with [m QMenu menu] (cpp/.addAction m (cpp/cast cpp/QString text)))]
+    (qt/set! action :object-name object-name)
+    action))
+
+(defn- separator! [menu]
+  (native/with [m QMenu menu] (cpp/.addSeparator m) nil))
+
+(defn make!
+  "Create the tray for `ctx`, or return nil when no tray is available.
+  `:force true` builds it anyway, for tests on a platform without a tray.
+  The returned map has :update! (re-read the state; writes only what changed)
+  and :dispose!. Its objects belong to the ctx's :owner."
+  [{:keys [owner state svc] :as ctx} & {:keys [force]}]
+  (when (or force (available?))
+    (let [tray (native/make QSystemTrayIcon owner)
+          menu (native/make QMenu owner)
+          show (menu-action! menu "Show window" "tray-show")
+          _ (separator! menu)
+          stop (menu-action! menu "Stop timer" "tray-stop")
+          _ (separator! menu)
+          quit (menu-action! menu "Quit" "tray-quit")
+          shown (atom nil)
+          update! (fn []
+                    (when (qt/alive? tray)
+                      (let [view (vm/tray-state @state ((get-in svc [:clock :now])))]
+                        (when (not= view @shown)
+                          (when (not= (:mode view) (:mode @shown))
+                            (icons/tray-icon! tray (:mode view)))
+                          (qt/set! tray :tool-tip (:tooltip view))
+                          (qt/set! stop :text (:stop-label view))
+                          (qt/set! stop :enabled (:stop-enabled view))
+                          (reset! shown view)))))]
+      (native/with [x QSystemTrayIcon tray m QMenu menu]
+        (cpp/.setContextMenu x m)
+        nil)
+      (qt/set! tray :object-name "tray")
+      (native/connect! tray :QSystemTrayIcon/activated
+                       (fn [reason] (when (= trigger reason) (show-window! ctx))))
+      (qt/on! show :triggered #(show-window! ctx))
+      (qt/on! stop :triggered #(stop! ctx))
+      (qt/on! quit :triggered #(qt/quit!))
+      (update!)
+      (native/with [x QSystemTrayIcon tray] (cpp/.show x) nil)
+      {:tray tray :menu menu :update! update!
+       :dispose! (fn []
+                   ;; Hide first so the panel drops the item before deletion.
+                   (when (qt/alive? tray)
+                     (native/with [x QSystemTrayIcon tray] (cpp/.hide x) nil)))})))
