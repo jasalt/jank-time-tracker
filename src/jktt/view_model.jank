@@ -311,3 +311,39 @@
        " complete."))
 
 (defn error-status [message] (str "Error: " message))
+
+(defn- minutes-text [ms]
+  (let [minutes (quot (max ms 0) 60000)
+        hours (quot minutes 60)
+        rest (rem minutes 60)]
+    (if (zero? hours) (str minutes "m") (str hours "h " (when (< rest 10) "0") rest "m"))))
+
+(defn- shorten
+  "At most `limit` characters. Counts characters, not bytes: count and subs
+  work on UTF-8 bytes here and would cut a name inside a character."
+  [text limit]
+  (let [chars (seq text)]
+    (if (<= (count chars) limit)
+      text
+      (str (str/trim (apply str (take (dec limit) chars))) "…"))))
+
+(defn tray-state
+  "What the tray icon shows, at minute precision so it only changes when the
+  text does. :mode is :running, :paused or :idle; :stop-label names what
+  Stop would finish. `projects` and `now` come from the snapshot and clock."
+  [{:keys [snapshot paused busy]} now]
+  (let [{:keys [running]} snapshot
+        entry (or running paused)
+        mode (cond running :running paused :paused :else :idle)
+        target (when entry (shorten (entry-context (:projects snapshot) entry) 40))
+        time (when entry (minutes-text (d/elapsed entry now)))]
+    {:mode mode
+     :tooltip (case mode
+                :running (str "Jank Time Tracker · " target " · " time)
+                :paused (str "Jank Time Tracker · Paused · " target " · " time)
+                "Jank Time Tracker · No timer running")
+     :stop-label (case mode
+                   :running (str "Stop “" target "”")
+                   :paused "Finish paused timer"
+                   "Stop timer")
+     :stop-enabled (and (not= :idle mode) (not busy))}))

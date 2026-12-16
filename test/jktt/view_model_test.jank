@@ -195,3 +195,31 @@
   (is (= "Starting timer complete." (vm/completed-status "Starting timer…")))
   (is (= "Done complete." (vm/completed-status "Done")))
   (is (= "Error: boom" (vm/error-status "boom"))))
+
+(deftest tray-state
+  (let [projects [{:id "p" :name "Backend" :client-name ""}]
+        start 1000000
+        running {:id "r" :start start :project-id "p"}
+        at (fn [minutes] (+ start (* minutes 60000)))
+        idle (vm/tray-state {:snapshot {:projects projects}} (at 5))]
+    (is (= {:mode :idle :tooltip "Jank Time Tracker · No timer running"
+            :stop-label "Stop timer" :stop-enabled false}
+           idle))
+    (is (= {:mode :running :tooltip "Jank Time Tracker · Backend · 5m"
+            :stop-label "Stop “Backend”" :stop-enabled true}
+           (vm/tray-state {:snapshot {:projects projects :running running}} (at 5))))
+    (is (= "Jank Time Tracker · Backend · 1h 03m"
+           (:tooltip (vm/tray-state {:snapshot {:projects projects :running running}} (at 63)))))
+    (is (= (vm/tray-state {:snapshot {:projects projects :running running}} (at 5))
+           (vm/tray-state {:snapshot {:projects projects :running running}} (+ (at 5) 59000)))
+        "same text within the minute")
+    (is (not (:stop-enabled (vm/tray-state {:snapshot {:projects projects :running running} :busy true} (at 5)))))
+    (let [paused (vm/tray-state {:snapshot {:projects projects} :paused (assoc running :end (at 7))} (at 20))]
+      (is (= :paused (:mode paused)))
+      (is (= "Jank Time Tracker · Paused · Backend · 7m" (:tooltip paused)))
+      (is (= "Finish paused timer" (:stop-label paused)))
+      (is (:stop-enabled paused)))
+    (doseq [name [(apply str (repeat 80 "x")) (apply str (repeat 80 "é"))]
+            :let [label (:stop-label (vm/tray-state {:snapshot {:projects [{:id "p" :name name}] :running running}} (at 1)))]]
+      (is (<= (count (seq label)) 47))
+      (is (= label (apply str (seq label))) "valid text, not cut inside a character"))))
