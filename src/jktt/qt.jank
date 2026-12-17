@@ -86,7 +86,8 @@
                        nil))))))
 
 (defn- description-icon []
-  [:QPushButton {:id :description-icon :object-name "tracker-description-icon" :flat true
+  [:QPushButton {:id :description-icon :on-create #(icons/install! % :description true)
+                 :object-name "tracker-description-icon" :flat true
                  :maximum-width 16 :maximum-height 16 :accessible-name "Task description"}])
 
 (defn tracker-view [{:keys [state] :as ctx}]
@@ -122,11 +123,13 @@
         [:QWidget {:object-name "timer-actions" :layout [:hbox {:margins 0}]}
          [:QWidget {:stretch 1}]
          [:QPushButton {:id :start-stop :key (if (or running paused) :stop :start)
+                        :on-create #(icons/install! % (if (or running paused) :stop :start))
                         :object-name "start-stop" :accessible-name primary-label :tool-tip primary-label
                         :enabled (:primary-enabled c)
                         :on {:clicked #(t/toggle! ctx)}}]
          (when (or running paused)
            [:QPushButton {:id :pause :key (if paused :resume :pause) :object-name "pause"
+                          :on-create #(icons/install! % (if paused :start :pause))
                           :accessible-name pause-label :tool-tip pause-label
                           :enabled (not busy)
                           :on {:clicked #(if (:paused @state) (t/resume! ctx) (t/pause! ctx))}}])
@@ -339,20 +342,8 @@
   [state]
   (select-keys state [:snapshot :busy :loaded :entry-tasks :wide-rows? :context-rows? :expanded-entries]))
 
-(defn render! [{:keys [state] :as ctx}]
-  (let [mount (part ctx :mount)]
-    (ui/render! mount)
-    (when-let [id (:description-icon (ui/ids mount))]
-      (when-not (icons/icon? id)
-        (icons/install! id :description)
-        (native/with [widget QWidget id]
-          (cpp/.setAttribute widget cpp/Qt.WA_TransparentForMouseEvents)
-          nil)))
-    (let [{:keys [start-stop pause]} (ui/ids mount)
-          {:keys [snapshot paused]} @state]
-      (doseq [[button icon] [[start-stop (if (or (:running snapshot) paused) :stop :start)]
-                             [pause (if paused :start :pause)]]]
-        (when (and button (not (icons/icon? button))) (icons/install! button icon)))))
+(defn render! [ctx]
+  (ui/render! (part ctx :mount))
   (clock! ctx))
 
 (defn refresh-view!
@@ -517,11 +508,7 @@
       (cpp/.setAttribute since cpp/Qt.WA_TransparentForMouseEvents)
       nil)
     (doseq [[id kind] {:project-icon :projects :task-icon :task}]
-      (let [button ((ui/ids m) id)]
-        (icons/install! button kind)
-        (native/with [widget QWidget button]
-          (cpp/.setAttribute widget cpp/Qt.WA_TransparentForMouseEvents)
-          nil)))
+      (icons/install! ((ui/ids m) id) kind true))
     (let [ticker (:elapsed (ui/ids m))]
       (qt/on! ticker :clicked (mount-start-popup! ctx ticker)))
     (qt/on-event! (:selectors (ui/ids m)) :resize

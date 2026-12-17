@@ -49,17 +49,17 @@
   [painter commands side color accent]
   `(let [p# ~painter
          side# ~side
-         d# (fn [x#] (cpp/double (double x#)))
          base# ~color
          accent# ~accent
          accented# (volatile! false)]
      (cpp/.setRenderHint p# cpp/QPainter.Antialiasing)
-     (cpp/.scale p# (d# (/ side# 16.0)) (d# (/ side# 16.0)))
+     (let [scale# (cpp// (cpp/double side#) (cpp/double 16.0))]
+       (cpp/.scale p# scale# scale#))
      (doseq [[op# a# b# c# e#] ~commands]
        (cond
          (= op# :accent) (vreset! accented# true)
          (= op# :stroke) (let [pen# (if @accented# (cpp/QPen accent#) (cpp/QPen base#))]
-                           (cpp/.setWidthF pen# (d# a#))
+                           (cpp/.setWidthF pen# (cpp/double a#))
                            (cpp/.setCapStyle pen# (if b# cpp/Qt.RoundCap cpp/Qt.FlatCap))
                            (cpp/.setJoinStyle pen# cpp/Qt.RoundJoin)
                            (cpp/.setPen p# pen#)
@@ -68,28 +68,33 @@
          (= op# :fill) (do (cpp/.setPen p# (cpp/QPen cpp/Qt.NoPen))
                            (cpp/.setBrush p# (if @accented# (cpp/QBrush accent#) (cpp/QBrush base#)))
                            nil)
-         (= op# :line) (do (cpp/.drawLine p# (cpp/QPointF (d# a#) (d# b#)) (cpp/QPointF (d# c#) (d# e#))) nil)
-         (= op# :circle) (do (cpp/.drawEllipse p# (cpp/QRectF (d# (- a# c#)) (d# (- b# c#)) (d# (* 2 c#)) (d# (* 2 c#)))) nil)
-         (= op# :bar) (do (cpp/.drawRoundedRect p# (cpp/QRectF (d# a#) (d# b#) (d# c#) (d# e#)) (d# 0.5) (d# 0.5))
+         (= op# :line) (do (cpp/.drawLine p# (cpp/QPointF (cpp/double a#) (cpp/double b#)) (cpp/QPointF (cpp/double c#) (cpp/double e#))) nil)
+         (= op# :circle) (let [r# (cpp/double c#) diameter# (cpp/* 2.0 r#)]
+                            (cpp/.drawEllipse p# (cpp/QRectF (cpp/- (cpp/double a#) r#) (cpp/- (cpp/double b#) r#)
+                                                           diameter# diameter#)) nil)
+         (= op# :bar) (do (cpp/.drawRoundedRect p# (cpp/QRectF (cpp/double a#) (cpp/double b#) (cpp/double c#) (cpp/double e#)) 0.5 0.5)
                           nil)))))
 
 (defn paint!
-  "Draw icon `kind` onto push button `id`. Returns true when the icon is set."
-  [id kind]
-  (let [commands (or (shapes kind) (throw (ex-info "jktt.icons: unknown icon" {:kind kind})))]
-    (native/with [b QPushButton id]
-      (let [side (cpp/.width (cpp/.iconSize b))
-            ratio (cpp/.devicePixelRatioF b)
-            px (cpp/cast cpp/int (cpp/std.ceil (cpp/* (cpp/cast cpp/double side) ratio)))
-            pm (cpp/QPixmap px px)
-            color (cpp/.color (cpp/.palette b) cpp/QPalette.ButtonText)]
-        (cpp/.setDevicePixelRatio pm ratio)
-        (cpp/.fill pm (cpp/QColor cpp/Qt.transparent))
-        (let [painter (cpp/QPainter (cpp/& pm))]
-          (draw! (cpp/& painter) commands side color color)
-          (cpp/.end (cpp/& painter)))
-        (cpp/.setIcon b (cpp/QIcon pm))
-        (not (cpp/.isNull (cpp/.icon b)))))))
+  "Draw icon `kind` onto push button `id`. Optionally let mouse events pass
+  through a decorative button. Returns true when the icon is set."
+  ([id kind] (paint! id kind false))
+  ([id kind transparent?]
+   (let [commands (or (shapes kind) (throw (ex-info "jktt.icons: unknown icon" {:kind kind})))]
+     (native/with [b QPushButton id]
+                  (when transparent? (cpp/.setAttribute b cpp/Qt.WA_TransparentForMouseEvents) nil)
+                  (let [side (cpp/.width (cpp/.iconSize b))
+                        ratio (cpp/.devicePixelRatioF b)
+                        px (cpp/cast cpp/int (cpp/std.ceil (cpp/* (cpp/cast cpp/double side) ratio)))
+                        pm (cpp/QPixmap px px)
+                        color (cpp/.color (cpp/.palette b) cpp/QPalette.ButtonText)]
+                    (cpp/.setDevicePixelRatio pm ratio)
+                    (cpp/.fill pm (cpp/QColor cpp/Qt.transparent))
+                    (let [painter (cpp/QPainter (cpp/& pm))]
+                      (draw! (cpp/& painter) commands side color color)
+                      (cpp/.end (cpp/& painter)))
+                    (cpp/.setIcon b (cpp/QIcon pm))
+                    (not (cpp/.isNull (cpp/.icon b))))))))
 
 ;; Tray icons: the shapes differ as well as the colours, so the state doesn't
 ;; depend on telling green from amber. The outline uses the application's
@@ -123,11 +128,12 @@
 
 (defn install!
   "Give button `id` the `kind` icon and keep it in step with the palette."
-  [id kind]
-  (paint! id kind)
-  (doseq [event [:palette-change :device-pixel-ratio-change]]
-    (qt/on-event! id event (fn [_] (qt/later! #(when (qt/alive? id) (paint! id kind))) nil)))
-  id)
+  ([id kind] (install! id kind false))
+  ([id kind transparent?]
+   (paint! id kind transparent?)
+   (doseq [event [:palette-change :device-pixel-ratio-change]]
+     (qt/on-event! id event (fn [_] (qt/later! #(when (qt/alive? id) (paint! id kind))) nil)))
+   id))
 
 (defn icon?
   "Whether push button `id` has an icon (for tests)."
