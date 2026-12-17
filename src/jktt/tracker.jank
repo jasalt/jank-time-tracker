@@ -87,6 +87,15 @@
                      (do (apply-snapshot! ctx snapshot)
                          (swap! state assoc :status "")))))))
 
+(defn- reconcile! [{:keys [state] :as ctx} snapshot]
+  ;; Never carry edits across timers, even when a write failed.
+  (let [running (get-in @state [:snapshot :running])]
+    (if (or (= running (:running snapshot))
+            (and (vm/edited? @state) (= (:id running) (get-in snapshot [:running :id]))))
+      (do (swap! state assoc :snapshot snapshot)
+          (resolve-entry-tasks! ctx (or (:history snapshot) (:entries snapshot))))
+      (apply-snapshot! ctx snapshot))))
+
 (defn- mutate!
   "Run `operation` on a worker and then load a fresh snapshot, showing `status`
   meanwhile, unless a use case is under way."
@@ -100,7 +109,7 @@
                          snapshot-error (failure (vreset! snapshot (app/desktop-snapshot svc)))]
                      {:op-error op-error :snapshot @snapshot :snapshot-error snapshot-error}))
                  (fn [{:keys [op-error snapshot snapshot-error]} error]
-                   (when snapshot (deliver! ctx snapshot))
+                   (when snapshot ((if op-error reconcile! deliver!) ctx snapshot))
                    (cond
                      error (set-error! ctx error)
                      op-error (set-error! ctx op-error)
@@ -248,13 +257,6 @@
 (defn continue-entry! [{:keys [svc] :as ctx} id]
   (mutate! ctx "Continuing entry…" #(app/continue-entry svc id)))
 
-(defn- after-entry-edit! [{:keys [state] :as ctx} snapshot]
-  ;; Editing a previous entry must not discard a running timer's draft.
-  (if (= (:running snapshot) (get-in @state [:snapshot :running]))
-    (do (swap! state assoc :snapshot snapshot)
-        (resolve-entry-tasks! ctx (:entries snapshot)))
-    (apply-snapshot! ctx snapshot)))
-
 (defn update-start! [{:keys [svc state] :as ctx} id start]
   (mutate! ctx "Saving start time…"
            #(app/update-running svc {:start start} id)
@@ -264,14 +266,14 @@
                (apply-snapshot! ctx snapshot)))))
 
 (defn update-entry! [{:keys [svc] :as ctx} id patch]
-  (mutate! ctx "Saving entry…" #(app/update-entry svc id patch) after-entry-edit!))
+  (mutate! ctx "Saving entry…" #(app/update-entry svc id patch) reconcile!))
 
 (defn rename-group! [{:keys [svc] :as ctx} children description]
   (mutate! ctx "Renaming entries…"
-           #(app/rename-entries svc (mapv :id children) description) after-entry-edit!))
+           #(app/rename-entries svc (mapv :id children) description) reconcile!))
 
 (defn delete-entry! [{:keys [svc] :as ctx} id]
-  (mutate! ctx "Deleting entry…" #(app/delete-entry svc id)))
+  (mutate! ctx "Deleting entry…" #(app/delete-entry svc id) reconcile!))
 
 (defn show-error!
   "Say in the status line what a handler threw. The busy flag belongs to the

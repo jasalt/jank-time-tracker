@@ -580,6 +580,11 @@
                         [(:x header) (+ (:x header) (:x save) (:width save))
                          (and (>= (:x save) (+ (:x label) (:width label)))
                               (< (+ (:y header) (:y save)) (:y field)))]))
+          (swap! state assoc-in [:failures :update-running-timer] "offline")
+          (a/click! "save"))
+        (wait "save rejected" (status-is "Error: update running timer: offline"))
+        (fn [] (check "failed save keeps draft" "GUI work, revised" (a/text "description"))
+          (swap! state update :failures dissoc :update-running-timer)
           (a/click! "save"))
         (wait "the save" (status-is "Saving timer complete."))
         (wait "the unlisted task" (fn [] (= "Task t2" (a/text "task"))))
@@ -643,9 +648,12 @@
         (fn [] (check "the form shows it" "early" (a/text "description")))
         (wait "its task" (fn [] (= "Design" (a/text "task"))))
 
-        (fn [] (row-action! "b" "delete"))
+        (fn [] (a/type! "description" "Draft during delete")
+          (row-action! "b" "delete"))
         (wait "the delete" (status-is "Deleting entry complete."))
-        (fn [] (check "deleted" [false nil] [(a/exists? "continue-b") (get-in @state [:entries "b"])]))
+        (fn [] (check "delete keeps draft" "Draft during delete" (a/text "description"))
+          (a/type! "description" "early")
+          (check "deleted" [false nil] [(a/exists? "continue-b") (get-in @state [:entries "b"])]))
 
         ;; Continue stops the running entry before starting its replacement.
         (fn [] (swap! state assoc-in [:failures :start-timer] "offline") (a/click! "continue-a"))
