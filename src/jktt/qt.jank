@@ -65,7 +65,7 @@
                   (if error
                     (do (qt/set! (:error ids) :text error)
                         (qt/set! (:error ids) :visible true)
-                        (qt/invoke! root :adjust-size))
+                        (native/with [popup QWidget root] (cpp/.adjustSize popup) nil))
                     (do (qt/invoke! root :hide)
                         (when (not= start value) (t/update-start! ctx id value))))))]
     (native/with [popup QWidget root window QWidget owner]
