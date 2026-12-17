@@ -864,15 +864,20 @@
           (swap! state assoc-in [:entries @stopped-id :tags] ["keep"])
           (a/type! "description" "Resume this draft")
           (swap! now + 60000)
+          (swap! state assoc-in [:failures :projects] "offline")
           (a/click! "pause"))
-        (wait "paused" (status-is "Pausing timer complete."))
+        (wait "paused despite failed refresh" (status-is "Pausing timer complete. Refresh failed: load projects: offline"))
+        (fn [] (check "pause is immediately resumable" [true "Resume"]
+                      [(:stale? @(:state @tracker/current)) (a/accessible-name "pause")])
+          (swap! state update :failures dissoc :projects))
         (fn [] (check "pause closes the segment and preserves unsaved edits" [nil @now "Project creation draft" "Resume this draft"]
                       [(running state) (get-in @state [:entries @stopped-id :end])
                        (get-in @state [:entries @stopped-id :description]) (a/text "description")])
           (swap! now + 120000)
           (a/click! "refresh"))
         (wait "refresh while paused" (status-is ""))
-        (fn [] (check "resume has an icon" true (icons/icon? (qt/find (:owner @tracker/current) "pause")))
+        (fn [] (check "refresh clears stale flag" false (:stale? @(:state @tracker/current)))
+          (check "resume has an icon" true (icons/icon? (qt/find (:owner @tracker/current) "pause")))
           (check "paused ticker stays frozen across refresh" ["00:01:00" "Paused" "Resume"]
                       [(a/text "elapsed-time") (a/text "tracking-since") (a/accessible-name "pause")])
           (a/click! "pause"))

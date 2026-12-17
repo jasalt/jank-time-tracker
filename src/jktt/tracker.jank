@@ -85,7 +85,7 @@
                    (if error
                      (set-error! ctx error)
                      (do (apply-snapshot! ctx snapshot)
-                         (swap! state assoc :status "")))))))
+                         (swap! state assoc :status "" :stale? false)))))))
 
 (defn- reconcile! [{:keys [state] :as ctx} snapshot]
   ;; Never carry edits across timers, even when a write failed.
@@ -96,25 +96,44 @@
           (resolve-entry-tasks! ctx (or (:history snapshot) (:entries snapshot))))
       (apply-snapshot! ctx snapshot))))
 
-(defn- mutate!
-  "Run `operation` on a worker and then load a fresh snapshot, showing `status`
-  meanwhile, unless a use case is under way."
-  ([ctx status operation] (mutate! ctx status operation apply-snapshot!))
-  ([{:keys [svc state] :as ctx} status operation deliver!]
+(defn- deliver-mutation!
+  "Prefer fresh provider state. If refresh failed, reflect the confirmed timer
+  change without pretending that project and history data are current."
+  [{:keys [state] :as ctx} effect result snapshot]
+  (let [previous (:snapshot @state)
+        fallback (case effect
+                   (:pause :stop) (assoc previous :running nil)
+                   :continue (assoc previous :running (:started result))
+                   (:running :start-time) (assoc previous :running result)
+                   nil)
+        next-snapshot (or snapshot fallback)]
+    (when next-snapshot
+      (when (and (= effect :pause) (not (:running next-snapshot)))
+        (swap! state assoc :paused result))
+      (if (#{:history :start-time} effect)
+        (reconcile! ctx next-snapshot)
+        (apply-snapshot! ctx next-snapshot)))))
+
+(defn- mutate! [{:keys [svc state] :as ctx} status effect operation]
   (when-not (:busy @state)
     (set-busy! ctx status)
-    (background! ctx (fn []
-                   (let [op-error (failure (operation))
-                         snapshot (volatile! nil)
-                         snapshot-error (failure (vreset! snapshot (app/desktop-snapshot svc)))]
-                     {:op-error op-error :snapshot @snapshot :snapshot-error snapshot-error}))
-                 (fn [{:keys [op-error snapshot snapshot-error]} error]
-                   (when snapshot ((if op-error reconcile! deliver!) ctx snapshot))
-                   (cond
-                     error (set-error! ctx error)
-                     op-error (set-error! ctx op-error)
-                     (nil? snapshot) (set-error! ctx snapshot-error)
-                     :else (swap! state assoc :status (vm/completed-status status))))))))
+    (background!
+     ctx
+     (fn []
+       (let [result (volatile! nil)
+             op-error (failure (vreset! result (operation)))
+             snapshot (volatile! nil)
+             snapshot-error (failure (vreset! snapshot (app/desktop-snapshot svc)))]
+         {:result @result :op-error op-error :snapshot @snapshot :snapshot-error snapshot-error}))
+     (fn [{:keys [result op-error snapshot snapshot-error]} error]
+       (swap! state assoc :stale? (nil? snapshot))
+       (if-let [problem (or error op-error)]
+         (do (when snapshot (reconcile! ctx snapshot))
+             (set-error! ctx problem))
+         (do (deliver-mutation! ctx effect result snapshot)
+             (swap! state assoc :status
+                    (str (vm/completed-status status)
+                         (when snapshot-error (str " Refresh failed: " snapshot-error))))))))))
 
 (defn stop!
   "Stop the running timer. With `choice` :save, first save the form to it;
@@ -124,8 +143,8 @@
   (when-let [id (get-in @state [:snapshot :running :id])]
     (if (= :save choice)
       (let [form (:form @state)]
-        (mutate! ctx "Stopping timer…" #(do (app/update-running svc form id) (app/stop svc id))))
-      (mutate! ctx "Stopping timer…" #(app/stop svc id)))))
+        (mutate! ctx "Stopping timer…" :stop #(do (app/update-running svc form id) (app/stop svc id))))
+      (mutate! ctx "Stopping timer…" :stop #(app/stop svc id)))))
 
 (defn toggle!
   "Stop the running timer, or start one from the form. When the form has
@@ -138,7 +157,7 @@
     (do (swap! state assoc :paused nil :form empty-form :status "")
         (reset-tasks! ctx))
     (not (get-in @state [:snapshot :running]))
-    (let [form (:form @state)] (mutate! ctx "Starting timer…" #(app/start svc form)))
+    (let [form (:form @state)] (mutate! ctx "Starting timer…" :running #(app/start svc form)))
     (and confirm-stop! (vm/edited? @state))
     (confirm-stop! (fn [choice] (when (#{:save :discard} choice) (stop! ctx choice))))
     :else (stop! ctx :discard)))
@@ -146,28 +165,22 @@
 (defn pause!
   "Finish the current segment and retain the draft for the next one."
   [{:keys [svc state] :as ctx}]
-  (when-let [{:keys [id]} (get-in @state [:snapshot :running])]
-    (let [stopped (volatile! nil)]
-      (mutate! ctx "Pausing timer…"
-               #(vreset! stopped (app/stop svc id))
-               (fn [ctx snapshot]
-                 (when (and @stopped (not (:running snapshot)))
-                   (swap! state assoc :paused @stopped))
-                 (apply-snapshot! ctx snapshot))))))
+  (when-let [id (get-in @state [:snapshot :running :id])]
+    (mutate! ctx "Pausing timer…" :pause #(app/stop svc id))))
 
 (defn resume!
   "Start a new segment using the paused timer's tags and the current draft."
   [{:keys [svc state] :as ctx}]
   (let [{:keys [paused form]} @state]
     (when paused
-      (mutate! ctx "Resuming timer…"
+      (mutate! ctx "Resuming timer…" :running
                #(app/resume svc (assoc form :tags (:tags paused)))))))
 
 (defn save!
   "Save the form to the running timer."
   [{:keys [svc state] :as ctx}]
   (when-let [id (get-in @state [:snapshot :running :id])]
-    (let [form (:form @state)] (mutate! ctx "Saving timer…" #(app/update-running svc form id)))))
+    (let [form (:form @state)] (mutate! ctx "Saving timer…" :running #(app/update-running svc form id)))))
 
 (defn project-selected!
   "Take the project at `index` of the project options, and look up its tasks."
@@ -255,25 +268,20 @@
   (swap! state assoc-in [:form :billable] billable))
 
 (defn continue-entry! [{:keys [svc] :as ctx} id]
-  (mutate! ctx "Continuing entry…" #(app/continue-entry svc id)))
+  (mutate! ctx "Continuing entry…" :continue #(app/continue-entry svc id)))
 
-(defn update-start! [{:keys [svc state] :as ctx} id start]
-  (mutate! ctx "Saving start time…"
-           #(app/update-running svc {:start start} id)
-           (fn [ctx snapshot]
-             (if (= id (get-in snapshot [:running :id]))
-               (swap! state assoc :snapshot snapshot)
-               (apply-snapshot! ctx snapshot)))))
+(defn update-start! [{:keys [svc] :as ctx} id start]
+  (mutate! ctx "Saving start time…" :start-time #(app/update-running svc {:start start} id)))
 
 (defn update-entry! [{:keys [svc] :as ctx} id patch]
-  (mutate! ctx "Saving entry…" #(app/update-entry svc id patch) reconcile!))
+  (mutate! ctx "Saving entry…" :history #(app/update-entry svc id patch)))
 
 (defn rename-group! [{:keys [svc] :as ctx} children description]
-  (mutate! ctx "Renaming entries…"
-           #(app/rename-entries svc (mapv :id children) description) reconcile!))
+  (mutate! ctx "Renaming entries…" :history
+           #(app/rename-entries svc (mapv :id children) description)))
 
 (defn delete-entry! [{:keys [svc] :as ctx} id]
-  (mutate! ctx "Deleting entry…" #(app/delete-entry svc id) reconcile!))
+  (mutate! ctx "Deleting entry…" :history #(app/delete-entry svc id)))
 
 (defn show-error!
   "Say in the status line what a handler threw. The busy flag belongs to the
