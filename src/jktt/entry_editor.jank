@@ -10,8 +10,6 @@
             [jktt.view-model :as vm])
   (:include "cljn_qt/typed.hpp" "QDialog"))
 
-(native/defctor QDialog [QWidget*])
-
 (defn- stamp [zone ms]
   (str/replace (subs (chrono/format-offset zone ms) 0 19) "T" " "))
 
@@ -151,7 +149,7 @@
 (defn open! [{:keys [owner svc] :as ctx} entry save!]
   (let [zone (get-in svc [:clock :zone])
         kimai? (= d/kimai (d/provider-name (app/config svc)))
-        dialog (native/make QDialog owner)
+        dialog (qt/make :QDialog {} owner)
         _ (cpp/jqt.set_layout dialog "vbox")
         {:keys [ids]} (ui/build (editor-view zone entry) dialog)
         selection (project-selector! dialog ids ctx entry)

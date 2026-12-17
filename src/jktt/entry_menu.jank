@@ -5,16 +5,13 @@
             [jktt.tracker :as t])
   (:include "cljn_qt/typed.hpp" "QMenu"))
 
-(native/defnative QMenu)
 (native/defnative QAction)
-(native/defctor QMenu [QWidget*])
 
 (defn make! [{:keys [owner] :as ctx}]
-  (let [menu (native/make QMenu owner)
+  (let [menu (qt/make :QMenu {:object-name "entry-menu"} owner)
         target (atom nil)
         edit (native/with [m QMenu menu] (cpp/.addAction m (cpp/cast cpp/QString "Edit…")))
         delete (native/with [m QMenu menu] (cpp/.addAction m (cpp/cast cpp/QString "Delete")))]
-    (qt/set! menu :object-name "entry-menu")
     (qt/set! edit :object-name "edit-entry")
     (qt/set! delete :object-name "delete-entry")
     (qt/on! edit :triggered

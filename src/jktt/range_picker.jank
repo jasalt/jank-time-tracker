@@ -87,8 +87,9 @@
                                       }
                                       QPushButton#range:hover, QPushButton#range:pressed { background: palette(alternate-base); }
                                       QPushButton#range:focus { border-color: palette(highlight); }"})
-        popup (qt/make :QFrame {:object-name "range-popup" :layout :vbox
-                               :style-sheet "QFrame#range-popup { background: palette(window); border: 1px solid palette(mid); }"})
+        ;; Qt::Popup closes on Escape or an outside click; the window owns it.
+        popup (qt/make :QFrame {:object-name "range-popup" :layout :vbox :window-type :popup
+                               :style-sheet "QFrame#range-popup { background: palette(window); border: 1px solid palette(mid); }"} owner)
         view (atom {:month [1970 1]})
         sync! (fn []
                 (let [r (vm/resolve-range @selection (today))]
@@ -120,10 +121,6 @@
                                (cpp/.move w (if (cpp/< x left) left x) (cpp/.y corner))
                                (cpp/.show w))
                              nil))]
-    (native/with [w QWidget popup o QWidget owner]
-      ;; Qt::Popup closes on Escape or an outside click; the window owns it.
-                 (cpp/.setParent w o cpp/Qt.Popup)
-                 nil)
     (icons/install! button :calendar)
     (qt/on! button :clicked open!)
     (sync!)

@@ -10,8 +10,6 @@
             [jktt.tracker :as tracker])
   (:include "cljn_qt/typed.hpp" "QDialog"))
 
-(native/defctor QDialog [QWidget*])
-
 (defn mount! [{:keys [svc] :as ctx} prefix created! & [cancel!]]
   (let [add-button [:QPushButton {:id :add :object-name (str prefix "-create-project") :text "Add project"}]
         message [:QLabel {:id :message :object-name (str prefix "-project-create-message")
@@ -73,7 +71,7 @@
     {:root root :load! load!}))
 
 (defn open! [{:keys [owner] :as ctx} created!]
-  (let [dialog (native/make QDialog owner)
+  (let [dialog (qt/make :QDialog {} owner)
         _ (cpp/jqt.set_layout dialog "vbox")
         {:keys [root load!]}
         (mount! ctx "tracker" (fn [project]

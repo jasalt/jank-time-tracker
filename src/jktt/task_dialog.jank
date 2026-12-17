@@ -5,10 +5,8 @@
             [cljn-qt.ui :as ui])
   (:include "cljn_qt/typed.hpp" "QDialog"))
 
-(native/defctor QDialog [QWidget*])
-
 (defn open! [parent project-name create!]
-  (let [dialog (native/make QDialog parent)
+  (let [dialog (qt/make :QDialog {} parent)
         _ (cpp/jqt.set_layout dialog "vbox")
         {:keys [ids]}
         (ui/build [:QWidget {:id :body :layout :vbox}

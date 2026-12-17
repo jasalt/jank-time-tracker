@@ -45,14 +45,14 @@
   (let [{:keys [zone now]} (:clock svc)
         target (atom nil)
         {:keys [root ids]}
-        (ui/build [:QFrame {:object-name "timer-start-popup" :layout :vbox
+        (ui/build [:QFrame {:object-name "timer-start-popup" :layout :vbox :window-type :popup
                            :style-sheet "QFrame#timer-start-popup { background: palette(window); border: 1px solid palette(mid); }"}
                    [:QWidget {:layout :hbox}
                     [:QLabel {:text "Start time"}]
                     [:QLineEdit {:id :time :object-name "timer-start-time" :maximum-width 110
                                  :accessible-name "Start time" :tool-tip "HH:MM or HH:MM:SS; Enter to save"}]
                     [:QLabel {:id :date}]]
-                   [:QLabel {:id :error :object-name "timer-start-error" :visible false}]])
+                   [:QLabel {:id :error :object-name "timer-start-error" :visible false}]] owner)
         save! (fn []
                 (let [{:keys [id start]} @target
                       text (qt/get (:time ids) :text)
@@ -68,8 +68,6 @@
                         (native/with [popup QWidget root] (cpp/.adjustSize popup) nil))
                     (do (qt/invoke! root :hide)
                         (when (not= start value) (t/update-start! ctx id value))))))]
-    (native/with [popup QWidget root window QWidget owner]
-                 (cpp/.setParent popup window cpp/Qt.Popup) nil)
     (qt/on! (:time ids) :return-pressed save!)
     (fn []
       (when-let [{:keys [start] :as running} (get-in @state [:snapshot :running])]
