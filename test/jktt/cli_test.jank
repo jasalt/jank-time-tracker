@@ -46,6 +46,26 @@
     (testing "a running entry's end is null"
       (is (nil? (get-in (json/read-str (:out (run e "status" "--json"))) ["running" "timeInterval" "end"]))))))
 
+(deftest status-pages-through-midnight
+  (let [e (env [])
+        midnight (at "2026-01-02T00:00:00Z")
+        ;; 104 full minutes today, one crossing midnight, then yesterday.
+        entries (mapv (fn [i]
+                        (let [end (+ midnight 30000 (* (- 104 i) 60000))]
+                          (assoc done :id (str i) :start (- end 60000) :end end)))
+                      (range 200))
+        pages (atom [])
+        page (fn [_ _ size n]
+               (swap! pages conj n)
+               (take size (drop (* (dec n) size) entries)))
+        backend (assoc (fake/backend (:state e)) :entry-page page)
+        paged (assoc-in e [:svc :backends] (constantly backend))
+        result (json/read-str (:out (run paged "status" "--json")))]
+    (is (= [1 2] @pages) "stop at midnight, not Monday")
+    (is (= 6270 (get result "todaySeconds")))
+    (is (= (mapv str (range 30)) (mapv #(get % "id") (get result "entries"))))
+    (is (= "no timer running\ntoday 01:44:30\n" (:out (run paged "status"))))))
+
 (deftest no-timer
   (is (= "no timer running\ntoday 00:00:00\n" (:out (run (env []) "status"))))
   (is (= {:exit 1 :out "" :err "Error: no timer is currently running\n"} (run (env []) "stop"))))
