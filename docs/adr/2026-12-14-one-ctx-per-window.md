@@ -122,6 +122,12 @@ Live redefinition of view functions and controller actions, followed by
   page does the same. The risk is limited to full re-renders that replace the
   scroll area. With `rebuild!` there is no reason to force one. If cljn-qt
   gains scroll-area children, revisit this.
+
+  **Update 2026-12-17:** cljn-qt now places children in scroll areas,
+  stacks and tabs, and ends a mount when its parent is destroyed. The rows
+  are mounted straight into the scroll area, with no `setWidget`. A full
+  re-render now ends the rows mount cleanly instead of leaving it pointing
+  at a deleted widget, but the list is still lost until `rebuild!`.
 - **Keeping the ctx in an atom and calling `@ctx` in every handler.** This
   would also make patching possible. But every function would then take an
   atom, and live patching could keep changing the ctx's shape. A fixed ctx

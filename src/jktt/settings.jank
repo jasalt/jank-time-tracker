@@ -1,11 +1,9 @@
 (ns jktt.settings
   (:require [cljn-qt.core :as qt]
             [cljn-qt.ui :as ui]
-            [cljn-qt.native :as native]
             [jktt.accounts :as accounts]
             [jktt.config :as config]
-            [jktt.tools :as tools])
-  (:include "cljn_qt/typed.hpp"))
+            [jktt.tools :as tools]))
 
 (defn mount! [{:keys [svc] :as ctx} rebuild!]
   (let [zone (get-in svc [:clock :zone])
@@ -43,7 +41,7 @@
                                       (change! :enabled enabled)))
     (qt/on! (:hours ids) :value-changed #(change! :hours %))
     (accounts/mount! (:accounts ids) ctx rebuild!)
-    (native/with [area QScrollArea scroll contents QWidget root] (cpp/.setWidget area contents) nil)
+    (qt/add! scroll root)
     {:root scroll
      :viewport! (fn [width height]
                   (qt/set! (:viewport ids) :text (str "Window viewport: " width " × " height " px")))

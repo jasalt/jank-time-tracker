@@ -2,12 +2,11 @@
   "Read-only, two-level summary of the selected Reports date range."
   (:require [cljn-qt.core :as qt]
             [cljn-qt.ui :as ui]
-            [cljn-qt.native :as native]
             [jktt.chart :as chart]
             [jktt.chrono :as chrono]
             [jktt.statistics :as statistics]
             [jktt.view-model :as vm])
-  (:include "cljn_qt/typed.hpp" "QApplication" "QClipboard"))
+  (:include "QApplication" "QClipboard"))
 
 (def ^:private group-button-style
   "QPushButton { background: rgba(3, 169, 244, 38); border-radius: 3px; padding: 4px; }
@@ -70,7 +69,8 @@
         filters (atom {:project :all :client :all})
         report (atom nil)
         plot (statistics/mount!)
-        rows (ui/mount! nil #(list-view (:groups @report) expanded) {:watch [expanded]})
+        area (qt/make :QScrollArea {:object-name "report-list" :widget-resizable true})
+        rows (ui/mount! area #(list-view (:groups @report) expanded) {:watch [expanded]})
         {:keys [root ids]}
         (ui/build [:QWidget {:layout [:vbox {:margins 0 :spacing 1}]}
                    [:QWidget {:object-name "report-toolbar-background" :layout [:hbox {:margins [12 6 12 6] :spacing 0}]
@@ -98,7 +98,6 @@
                    [:QWidget {:id :body :object-name "report-body" :stretch 1 :layout [:vbox {:margins 0}]}]])
         copy (qt/make :QPushButton {:object-name "report-copy" :text "Copy report" :enabled false
                                    :tool-tip "Copy all rows in this report, including collapsed groups"})
-        area (qt/make :QScrollArea {:object-name "report-list" :widget-resizable true})
         refresh! (fn []
                    (let [{:keys [snapshot entry-tasks]} @state
                          choices {:project (vm/report-project-options (:projects snapshot))
@@ -140,8 +139,6 @@
                         (refresh!)))))]
     (qt/add! (:body ids) (:root plot) {:stretch 1})
     (qt/add! (:body ids) area {:stretch 2})
-    (native/with [scroll QScrollArea area contents QWidget (ui/root rows)]
-                 (cpp/.setWidget scroll contents) nil)
     (qt/on! (:primary ids) :current-index-changed (change! 0 [:project :client]))
     (qt/on! (:secondary ids) :current-index-changed (change! 1 [:task :description]))
     (doseq [dimension [:project :client]]

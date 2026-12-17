@@ -412,10 +412,8 @@
     (qt/add! (:bar ids) (:copy report))
     (qt/add! (:bar ids) (qt/make :QWidget) {:stretch 1})
     (qt/add! content (:root report) {:stretch 1})
-    (native/with [stack QStackedWidget root placeholder QWidget loading page QWidget content]
-      (cpp/.addWidget stack placeholder)
-      (cpp/.addWidget stack page)
-      nil)
+    (qt/add! root loading)
+    (qt/add! root content)
     {:root root
      ;; Presets follow the date, so midnight moves the button's text too.
      :refresh! (fn [] ((:sync! picker)) (refresh!))
@@ -448,14 +446,8 @@
     (qt/on! pages :current-changed (fn [index]
                                      (when (= index 1) ((:refresh! reports)))
                                      (when (= index 2) ((:on-open! projects)))))
-    (native/with [stack QStackedWidget pages tracker QWidget tracker-root
-                  reports QWidget (:root reports) projects QWidget (:root projects)
-                  preferences QWidget settings-root]
-      (cpp/.addWidget stack tracker)
-      (cpp/.addWidget stack reports)
-      (cpp/.addWidget stack projects)
-      (cpp/.addWidget stack preferences)
-      nil)))
+    (doseq [page [tracker-root (:root reports) (:root projects) settings-root]]
+      (qt/add! pages page))))
 
 (defn- watch-suggestions!
   "Complete the description from past entries in the snapshot (no
@@ -510,7 +502,8 @@
                    :parts (atom {}))
         parts (:parts ctx)
         m (ui/mount! nil #(tracker-view ctx))
-        rows (ui/mount! nil #(recent-view ctx))
+        ;; Inside the tracker view's scroll area: ends with the window.
+        rows (ui/mount! (:scroll (ui/ids m)) #(recent-view ctx))
         prefs (settings/mount! ctx #(qt/later! (fn [] (when (identical? ctx @current) (rebuild!)))))
         queued (atom false)]
     (swap! parts assoc :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx)))
@@ -519,10 +512,8 @@
            :projects (projects/mount! ctx))
     (add-pages! win (ui/root m) (part ctx :reports) (part ctx :projects) (:root prefs))
     (log/watch-status! (:state ctx))
-    (native/with [area QScrollArea (:scroll (ui/ids m)) contents QWidget (ui/root rows)
-                  elapsed QLabel (:elapsed-time (ui/ids m))
+    (native/with [elapsed QLabel (:elapsed-time (ui/ids m))
                   since QLabel (:tracking-since (ui/ids m))]
-      (cpp/.setWidget area contents)
       ;; Set only the font so the ticker keeps inheriting the system palette.
       (let [font (cpp/QFont (cpp/.font elapsed))]
         (cpp/.setPixelSize font (cpp/int 30))

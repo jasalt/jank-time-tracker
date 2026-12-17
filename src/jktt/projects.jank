@@ -2,7 +2,6 @@
   "Project browser. Reads and writes run off the GUI thread."
   (:require [clojure.string :as str]
             [cljn-qt.core :as qt]
-            [cljn-qt.native :as native]
             [cljn-qt.task :as task]
             [cljn-qt.ui :as ui]
             [jktt.app :as app]
@@ -10,14 +9,7 @@
             [jktt.domain :as d]
             [jktt.project-form :as project-form]
             [jktt.tracker :as tracker]
-            [jktt.view-model :as vm])
-  (:include "cljn_qt/typed.hpp"))
-
-(defn- scroll! [area view]
-  (let [rows (ui/mount! nil view)]
-    (native/with [scroll QScrollArea area contents QWidget (ui/root rows)]
-      (cpp/.setWidget scroll contents) nil)
-    rows))
+            [jktt.view-model :as vm]))
 
 (defn- settings-view []
   [:QWidget {:layout :vbox}
@@ -53,12 +45,9 @@
                          [:QScrollArea {:id :tasks :widget-resizable true :stretch 1}]])
         status (qt/make :QScrollArea {:widget-resizable true})
         settings (ui/build (settings-view))]
-    (native/with [tabs QTabWidget (:tabs ids) names QWidget (:root tasks) times QWidget status
-                  prefs QWidget (:root settings)]
-      (cpp/.addTab tabs names (cpp/jqt.conv.to_qstring "Tasks"))
-      (cpp/.addTab tabs times (cpp/jqt.conv.to_qstring "Status"))
-      (cpp/.addTab tabs prefs (cpp/jqt.conv.to_qstring "Settings"))
-      nil)
+    (qt/add! (:tabs ids) (:root tasks) {:tab-title "Tasks"})
+    (qt/add! (:tabs ids) status {:tab-title "Status"})
+    (qt/add! (:tabs ids) (:root settings) {:tab-title "Settings"})
     (merge ids (:ids settings) (:ids tasks) {:root root :status status})))
 
 (defn- task-list [tasks rename!]
@@ -118,7 +107,7 @@
         history (task/latest)
         message! #(qt/set! (:message ids) :text %)
         error! #(message! (ex-message %))
-        status (scroll! (:status ids) #(status-view @model (get-in @state [:snapshot :running])
+        status (ui/mount! (:status ids) #(status-view @model (get-in @state [:snapshot :running])
                                                     ((get-in svc [:clock :now]))))
         save! (fn [work done]
                 (qt/set! (:root ids) :enabled false)
@@ -140,7 +129,7 @@
                              (when (or (= pid (get-in @state [:form :project-id]))
                                        (some #(and (= tid (:id %)) (:global %)) (:tasks @model)))
                                (swap! state update-in [:tasks :items] rename))))))
-        tasks (scroll! (:tasks ids) #(task-list (:tasks @model) rename!))
+        tasks (ui/mount! (:tasks ids) #(task-list (:tasks @model) rename!))
         add! (fn []
                (let [pid (get-in @model [:project :id])
                      name (qt/get (:new-task ids) :text)]
@@ -180,7 +169,7 @@
                                            (tracker/project-created! ctx project false)
                                            (select! project)))
         list-area (qt/make :QScrollArea {:widget-resizable true})
-        listing (scroll! list-area
+        listing (ui/mount! list-area
                          (fn []
                            [:QWidget {:layout :vbox}
                             (if (seq @projects)

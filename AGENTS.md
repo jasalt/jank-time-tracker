@@ -40,7 +40,8 @@ Don'ts:
   handlers by hand. Widgets created after the ctx belong in its `:parts` atom.
   See `docs/adr/2026-12-14-one-ctx-per-window.md`.
 - Don't force a full re-render (e.g. resetting a mount's `:dirty`). The rows
-  and the statistics page are moved into scroll areas natively, outside the tree.
+  are a separate mount inside the main view's scroll area. Replacing that
+  scroll area ends the rows mount, and the list stays empty until `rebuild!`.
 - Don't call `QWidget::mapTo` between separate top-level widgets, such as the
   completer popup and the window. It segfaults the app.
 - Don't click buttons that change the fixture data (Start/Stop, Delete,
