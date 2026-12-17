@@ -85,6 +85,9 @@ jktt delete <entry-id>
 jktt-qt
 ```
 
+For a running Kimai timer, `jktt update --description ""` clears the description
+and `jktt update --tags ""` clears all tags. Omit either flag to keep its value.
+
 On first launch the desktop opens **Settings → Accounts**. Choose Configure,
 enter the Kimai server URL and API token or a Clockify API key, then choose
 **Save & use**. If Clockify returns several workspaces, select one before

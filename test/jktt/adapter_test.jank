@@ -162,7 +162,15 @@
     (is (= ["PATCH" (str kapi "/timesheets/12/stop") nil]
            ((juxt :method :url :body) (last @requests))))
     ((:update-running-timer b) "default" "12" start {:description "d" :project-id "1" :task-id "5"})
-    (is (= "d" (get (json/read-str (:body (last @requests))) "description")))
+    (is (= {"description" "d"}
+           (select-keys (json/read-str (:body (last @requests))) ["description" "tags"])))
+    (testing "empty fields clear on PATCH but stay absent on POST"
+      (let [input {:project-id "1" :task-id "5" :description "" :tags []}
+            fields #(select-keys (json/read-str (:body (last @requests))) ["description" "tags"])]
+        ((:update-running-timer b) "default" "12" start input)
+        (is (= {"description" "" "tags" ""} (fields)))
+        ((:start-timer b) "default" input start)
+        (is (= {} (fields)))))
     (is (= "Kimai requires a numeric project ID: ID is required"
            (message #((:start-timer b) "default" {:task-id "5"} start))))
     (is (= "no Kimai timesheet is active" (message #((:stop-timer b) "default" "3" {} start))))))

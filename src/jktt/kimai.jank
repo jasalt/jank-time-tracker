@@ -44,16 +44,18 @@
      :tags (j/strings m "tags")}))
 
 (defn timer-body
-  "Kimai requires numeric project and activity IDs; tag names go as one
-  comma-separated string. `begin` is local time with its offset."
-  [zone input start]
-  (json/write-str
-   (cond-> {"begin" (chrono/format-offset zone start)
-            "project" (numeric-id (:project-id input) "Kimai requires a numeric project ID")
-            "activity" (numeric-id (:task-id input) "Kimai requires a numeric activity/task ID")
-            "billable" (boolean (:billable input))}
-     (seq (:description input)) (assoc "description" (:description input))
-     (seq (:tags input)) (assoc "tags" (str/join "," (:tags input))))))
+  "POST omits empty optional fields. PATCH needs explicit empty strings to
+  clear them; nil still means absent."
+  ([zone input start] (timer-body zone input start :create))
+  ([zone input start mode]
+   (let [include? (if (= mode :update) some? seq)]
+     (json/write-str
+      (cond-> {"begin" (chrono/format-offset zone start)
+               "project" (numeric-id (:project-id input) "Kimai requires a numeric project ID")
+               "activity" (numeric-id (:task-id input) "Kimai requires a numeric activity/task ID")
+               "billable" (boolean (:billable input))}
+        (include? (:description input)) (assoc "description" (:description input))
+        (include? (:tags input)) (assoc "tags" (str/join "," (:tags input))))))))
 
 (defn backend
   "A backend over the Kimai instance at `server-url` with API `token`, sending
@@ -187,7 +189,7 @@
      (fn [_workspace-id entry-id start input]
        (numeric-id entry-id "invalid Kimai entry ID")
        (map-timesheet (request "PATCH" (http/url "" "/timesheets/{}" entry-id)
-                               (timer-body zone input start))))
+                               (timer-body zone input start :update))))
 
      :update-entry
      (fn [_workspace-id entry {:keys [start end description project-id task-id billable] :as patch}]

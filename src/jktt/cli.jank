@@ -142,9 +142,9 @@ Configuration: ${XDG_CONFIG_HOME:-~/.config}/jktt/config.edn
                   (recur more (assoc values name text)))))))))))
 
 (defn- split-csv
-  "Comma-separated values; nil (not specified) for an empty string."
+  "An explicitly empty list clears tags; an omitted flag leaves them alone."
   [value]
-  (when-not (str/blank? value)
+  (when (some? value)
     (vec (remove empty? (map str/trim (str/split value #","))))))
 
 ;; --- commands -------------------------------------------------------------------
@@ -268,7 +268,7 @@ Configuration: ${XDG_CONFIG_HOME:-~/.config}/jktt/config.edn
   (let [f (:values (parse-flags (if update? "update" "start") timer-flags args))
         input {:description (get f "description" "") :project-id (get f "project" "")
                :task-id (get f "task" "") :billable (get f "billable" false)
-               :tags (split-csv (get f "tags" ""))}]
+               :tags (split-csv (get f "tags"))}]
     (if update?
       (let [fields {"description" :description "project" :project-id "task" :task-id
                     "billable" :billable "tags" :tags}]

@@ -72,6 +72,9 @@
               (get-in @(:state e) [:entries "e100"]))))
       (run e "update" "--billable=false")
       (is (false? (get-in @(:state e) [:entries "e100" :billable]))))
+    (testing "explicit empty flags clear both fields"
+      (is (= 0 (:exit (run e "update" "--description" "" "--tags" ""))))
+      (is (= ["" []] ((juxt :description :tags) (get-in @(:state e) [:entries "e100"])))))
     (is (= "stopped e100\n" (:out (run e "stop"))))))
 
 (deftest continue-and-delete
