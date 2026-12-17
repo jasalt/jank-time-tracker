@@ -18,31 +18,21 @@
 (defn hours [ms]
   (let [m (quot ms 60000)] (format "{}:{:02}" (quot m 60) (rem m 60))))
 
-(defn- label! [x y text]
-  (cpp/.drawText (cpp/jktt_chart.painter) (cpp/int (- x 45)) (cpp/int (- y 11))
-                 (cpp/int 90) (cpp/int 22) (cpp/int cpp/Qt.AlignCenter)
-                 (cpp/jqt.conv.to_qstring text)) nil)
-
-(defn- line! [x y right bottom]
-  (cpp/.drawLine (cpp/jktt_chart.painter) (cpp/int x) (cpp/int y) (cpp/int right) (cpp/int bottom)) nil)
-
-(defn- pen! [color opacity]
-  (let [painter (cpp/jktt_chart.painter)]
-    (cpp/.setPen painter (cpp/QColor (cpp/jqt.conv.to_qstring color)))
-    (cpp/.setOpacity painter (cpp/double opacity)))
-  nil)
-
-(defn- bar! [x y w h color]
-  (cpp/.fillRect (cpp/jktt_chart.painter) (cpp/int x) (cpp/int y) (cpp/int w) (cpp/int h)
-                 (cpp/QColor (cpp/jqt.conv.to_qstring color)))
-  nil)
+;; Expand in draw! so the painter and palette colors stay native.
+(defmacro ^:private label! [p x y text]
+  `(do (cpp/.drawText ~p (cpp/int (- ~x 45)) (cpp/int (- ~y 11))
+                      (cpp/int 90) (cpp/int 22) (cpp/int cpp/Qt.AlignCenter)
+                      (cpp/jqt.conv.to_qstring ~text)) nil))
 
 (defn- draw!
   "Draw plot into the current thread's painter (see chart.hpp). The palette's
   colours come in as names (\"#rrggbb\"), so this needs no widget and can
   run off the GUI thread."
   [{:keys [segments colors target hourly labels short-labels]} width height {:keys [ink grid]}]
-  (let [values (mapv #(reduce + 0 %) segments)
+  (let [p (cpp/jktt_chart.painter)
+        ink-color (cpp/QColor (cpp/jqt.conv.to_qstring ink))
+        grid-color (cpp/QColor (cpp/jqt.conv.to_qstring grid))
+        values (mapv #(reduce + 0 %) segments)
         n (count segments)
         peak (reduce max (max 3600000 (or target 0)) values)
         step (* 60000 (cond hourly 60 (> peak 72000000) 600 (> peak 43200000) 240
@@ -55,32 +45,36 @@
         every (max 1 (quot 30 slot))]
     (doseq [i (range (inc ticks))]
       (let [v (* i step) top (y v)]
-        (pen! grid 0.55)
-        (line! 38 top right top)
-        (pen! ink 1.0)
+        (cpp/.setPen p grid-color)
+        (cpp/.setOpacity p (cpp/double 0.55))
+        (cpp/.drawLine p (cpp/int 38) (cpp/int top) (cpp/int right) (cpp/int top))
+        (cpp/.setPen p ink-color)
+        (cpp/.setOpacity p (cpp/double 1.0))
         (when (or (even? i) (>= (quot (- base 28) ticks) 20))
-          (label! 17 top (if (zero? (rem v 3600000)) (str (quot v 3600000) "h") (hours v))))))
+          (label! p 17 top (if (zero? (rem v 3600000)) (str (quot v 3600000) "h") (hours v))))))
     (doseq [i (range n)]
       (let [v (values i) cx (x i) top (y v) half (quot slot 4)
             edges (vec (reductions + 0 (segments i)))]
         (doseq [j (range (count (segments i)))]
           (let [a (y (edges j)) b (y (edges (inc j)))]
             (when (> a b)
-              (bar! (- cx half) b (* 2 half) (- a b) (or (get colors j) (color j))))))
-        (pen! ink 1.0)
+              (cpp/.fillRect p (cpp/int (- cx half)) (cpp/int b) (cpp/int (* 2 half)) (cpp/int (- a b))
+                             (cpp/QColor (cpp/jqt.conv.to_qstring (or (get colors j) (color j)))))
+              nil)))
         (let [text (if (and labels (> slot 85))
                      (labels i)
                      (or (when short-labels (short-labels i))
                          (when (= 7 n) (days i))))]
           (when (and text (or (and labels (> slot 85)) (zero? (rem i every))))
-            (label! cx (+ base 16) text)))
+            (label! p cx (+ base 16) text)))
         (when (and (pos? v) (> slot 40))
           (let [anchor (if (and target (< v target) (< (- top (y target)) 24)) (y target) top)]
-            (label! cx (- anchor 13) (hours v))))))
+            (label! p cx (- anchor 13) (hours v))))))
     (when target
-      (pen! ink 1.0)
-      (doseq [left (range 38 right 10)]
-        (line! left (y target) (+ left 6) (y target))))
+      (let [top (cpp/int (y target))]
+        (doseq [left (range 38 right 10)]
+          (cpp/.drawLine p (cpp/int left) top (cpp/int (+ left 6)) top)
+          nil)))
     nil))
 
 (defn- colors-of [id]
