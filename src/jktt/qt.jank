@@ -445,7 +445,7 @@
 (defn- watch-suggestions!
   "Complete the description from past entries in the snapshot (no
   requests); choosing one also sets its project, task and billable flag."
-  [{:keys [state] :as ctx}]
+  [{:keys [owner state] :as ctx}]
   (let [suggestions (atom [])
         c (completion/install! (qt/find (ui/root (part ctx :mount)) "description") suggestions
                                #(t/suggestion-chosen! ctx %))
@@ -453,11 +453,11 @@
                    (reset! suggestions (vm/description-suggestions snapshot))
                    ((:reset! c)))]
     (refresh! (:snapshot @state))
-    (add-watch state ::suggestions
-               (fn [_ _ old new]
-                 (when-not (identical? (:snapshot old) (:snapshot new))
-                   (qt/later! #(refresh! (:snapshot @state))))))
-    (assoc c :suggestions suggestions)))
+    (let [cancel! (ui/subscribe! owner [state :snapshot]
+                                  (fn [_ _]
+                                    (qt/later! #(when (and (identical? ctx @current) (qt/alive? owner))
+                                                 (refresh! (:snapshot @state))))))]
+      (assoc c :suggestions suggestions :cancel! cancel!))))
 
 (defonce ^:private setup-opts (atom {}))
 
@@ -505,7 +505,8 @@
            :reports (mount-reports! ctx (:target-ms prefs))
            :projects (projects/mount! ctx))
     (add-pages! win (ui/root m) (part ctx :reports) (part ctx :projects) (:root prefs))
-    (log/watch-status! (:state ctx))
+    (swap! parts assoc :cancel-status!
+           (ui/subscribe! win [(:state ctx) :status] (fn [_ message] (log/record! message))))
     (native/with [elapsed QLabel (:elapsed-time (ui/ids m))
                   since QLabel (:tracking-since (ui/ids m))]
       ;; Set only the font so the ticker keeps inheriting the system palette.
@@ -550,12 +551,13 @@
                     nil))
     (swap! parts assoc :completion (watch-suggestions! ctx))
     (reset! current ctx)
-    (add-watch (:state ctx) ::render
-               (fn [_ _ old new]
-                 (when (and (not= old new) (compare-and-set! queued false true))
-                   (qt/later! #(when (identical? ctx @current)
-                                 (reset! queued false)
-                                 (render! ctx))))))
+    (swap! parts assoc :cancel-render!
+           (ui/subscribe! win (:state ctx)
+             (fn [_ _]
+               (when (compare-and-set! queued false true)
+                 (qt/later! #(when (and (identical? ctx @current) (qt/alive? win))
+                               (reset! queued false)
+                               (render! ctx)))))))
     (render! ctx)
     (qt/show! (if window win shell))
     (if (d/complete? account)
@@ -571,21 +573,25 @@
     ;; so the first Reports click doesn't have to JIT-compile them.
     ;; Start once the first snapshot is shown: the JIT compiles one thing at a
     ;; time, so an earlier start makes the GUI wait for its own first render.
-    ;; The watch stays (a no-op once started): jank deadlocks if a watch
-    ;; removes itself, see docs/upstream-issues/2026-12-14-jank-remove-watch-in-watch/.
-    (let [started (atom false)]
-      (add-watch (:state ctx) ::warm-up
-                 (fn [_ _ _ new]
-                   (when (and (:loaded new) (compare-and-set! started false true))
-                     ;; Twice later: after the render job this same change queued.
-                     (qt/later! (fn [] (qt/later! #(warm-up-reports! parts (:clock svc) new))))))))
+    (swap! parts assoc :cancel-warm-up!
+           (ui/subscribe! win [(:state ctx) :loaded]
+             (fn [_ loaded?]
+               (when loaded?
+                 (let [loaded-state @(:state ctx)]
+                   ;; Twice later: after the render job this same change queued.
+                   (qt/later! (fn []
+                                ((:cancel-warm-up! @parts))
+                                (qt/later! #(when (and (identical? ctx @current) (qt/alive? win))
+                                             (warm-up-reports! parts (:clock svc) loaded-state))))))))))
     (reset! setup-opts (dissoc opts :on-ready :size :window))
     (when on-ready (on-ready))))
 
-(defn- drop-content! [{:keys [state owner parts]}]
-  (doseq [key [::render ::log/status ::suggestions ::warm-up]]
-    (remove-watch state key))
+(defn- drop-content! [{:keys [owner parts]}]
   (reset! current nil)
+  ;; Silence immediately, before the deferred deletion or an account rebuild.
+  (doseq [cancel! (keep identity [(:cancel-status! @parts) (:cancel-render! @parts)
+                                  (:cancel-warm-up! @parts) (get-in @parts [:completion :cancel!])])]
+    (cancel!))
   (when-let [tray (get @parts :tray)] ((:dispose! tray)))
   ;; Qt defers deletion. Remove the old root from layout immediately.
   (qt/set! owner :visible false)

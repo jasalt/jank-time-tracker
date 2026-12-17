@@ -7,16 +7,13 @@
   (is (= :progress (log/level "Starting timer…")))
   (is (= :info (log/level "Starting timer complete."))))
 
-(deftest records-status-changes
+(deftest records-nonblank-messages
   (log/clear!)
-  (let [state (atom {:status ""})]
-    (log/watch-status! state)
-    (swap! state assoc :status "Starting timer…")
-    (swap! state assoc :busy true)                ; not a status change
-    (swap! state assoc :status "Starting timer complete.")
-    (swap! state assoc :status "")                ; blank: not an event
-    (is (= [[:progress "Starting timer…"] [:info "Starting timer complete."]]
-           (mapv (juxt :level :message) @log/events)))))
+  (log/record! "Starting timer…")
+  (log/record! "Starting timer complete.")
+  (log/record! "")
+  (is (= [[:progress "Starting timer…"] [:info "Starting timer complete."]]
+         (mapv (juxt :level :message) @log/events))))
 
 (deftest bounded
   (log/clear!)

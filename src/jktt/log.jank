@@ -29,11 +29,3 @@
   (str (subs (chrono/format-offset zone at) 11 19) "  "
        (case level :error "ERROR   " :progress "...     " "INFO    ")
        message))
-
-(defn watch-status!
-  "Record every change of `state`'s :status."
-  [state]
-  (add-watch state ::status
-             (fn [_ _ old new]
-               (when (not= (:status old) (:status new))
-                 (record! (:status new))))))

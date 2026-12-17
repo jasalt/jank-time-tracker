@@ -42,15 +42,13 @@
              view {:text (:text ids) :errors (:errors ids) :zone zone}]
          (qt/on! (:errors ids) :toggled (fn [_] (refresh-logs! view)))
          (qt/on! (:clear ids) :clicked (fn [& _] (log/clear!)))
-         ;; The watch outlives nothing: it is removed when the window is destroyed.
          (let [queued (atom false)]
-           (add-watch log/events ::window
-                      (fn [_ _ _ _]
-                        ;; One refresh per event-loop turn, however many events arrive.
-                        (when (compare-and-set! queued false true)
-                          (qt/later! #(do (reset! queued false)
-                                          (when (qt/alive? root) (refresh-logs! view))))))))
-         (qt/on! root :destroyed (fn [& _] (remove-watch log/events ::window)))
+           (ui/subscribe! root log/events
+             (fn [_ _]
+               ;; One refresh per event-loop turn, however many events arrive.
+               (when (compare-and-set! queued false true)
+                 (qt/later! #(do (reset! queued false)
+                                 (when (qt/alive? root) (refresh-logs! view))))))))
          (refresh-logs! view)
          (reset! logs-window root)
          (qt/show! root)))
