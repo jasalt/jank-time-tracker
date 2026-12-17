@@ -70,7 +70,6 @@ ticker depended on.
    view, handler, watch and timer gets this same map. Widgets created after
    the ctx go into `:parts`:
    - `:mount` and `:rows`;
-   - `:rows-shown`;
    - `:stats`;
    - `:completion`;
    - `:clock`.
@@ -128,6 +127,11 @@ Live redefinition of view functions and controller actions, followed by
   are mounted straight into the scroll area, with no `setWidget`. A full
   re-render now ends the rows mount cleanly instead of leaving it pointing
   at a deleted widget, but the list is still lost until `rebuild!`.
+
+  The rows mount watches `[state rows-input]` directly. Buttons install
+  their icons with `:on-create`, so `render!` no longer tracks `:rows-shown`
+  or scans the rows for new buttons. `refresh-view!` still renders both
+  mounts explicitly when only the view code changes.
 - **Keeping the ctx in an atom and calling `@ctx` in every handler.** This
   would also make patching possible. But every function would then take an
   atom, and live patching could keep changing the ctx's shape. A fixed ctx

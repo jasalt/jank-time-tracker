@@ -761,7 +761,10 @@
         (fn [] (a/type! "description" "early") (a/click! "start-stop"))
         (wait "a timer before the rebuild" (status-is "Starting timer complete."))
         (fn [] (let [win (:owner @tracker/current)]
-                 (tracker/refresh-view!)
+                 (let [rows (tracker/part @tracker/current :rows)
+                       before (:renders (ui/stats rows))]
+                   (tracker/refresh-view!)
+                   (check "refresh explicitly renders recent rows" (inc before) (:renders (ui/stats rows))))
                  (check "refresh preserves the content root" win (:owner @tracker/current))
                  (qt/set! @shell :size {:width 870 :height 680})
                  (reset! rebuild-size (qt/get @shell :size))
@@ -803,6 +806,8 @@
                                         right (+ (:x duration) (:width duration))]
                                     [right (:x action)]))
                                 ["group-b" "a" "b" "solo"])]
+            (check "expanded rows initialize their icons" [true true]
+                   (mapv (fn [id] (icons/icon? (qt/find win id))) ["continue-a" "more-a"]))
             (check "project/task, start and end columns align across rows" 1
                    (count (set (for [id ["group-b" "a" "b" "solo"]]
                                  (let [x (fn [col] (:x (geometry (str col "-" id))))

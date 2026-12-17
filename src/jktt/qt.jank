@@ -278,13 +278,15 @@
                :minimum-width 90 :maximum-width 90
                :alignment #{:align-right :align-v-center}
                :style-sheet "font-weight: bold; padding: 0 6px;"}]
-     [:QPushButton {:id [:continue row-id] :object-name (str "continue-" row-id) :flat true
+     [:QPushButton {:object-name (str "continue-" row-id) :flat true
+                    :on-create #(icons/install! % :continue)
                     :minimum-width action-width :maximum-width action-width
                     :enabled enabled :accessible-name "Continue" :tool-tip "Continue"
                     :on {:clicked #(t/continue-entry! ctx id)}}]
      (if children
        [:QWidget {:minimum-width action-width :maximum-width action-width}]
-       [:QPushButton {:id [:more id] :object-name more :flat true :enabled enabled
+       [:QPushButton {:object-name more :flat true :enabled enabled
+                      :on-create #(icons/install! % :more)
                       :minimum-width action-width :maximum-width action-width
                       :accessible-name "More actions" :tool-tip "More actions"
                       :on {:clicked #((part ctx :entry-menu) (qt/find owner more) e)}}])]))
@@ -334,17 +336,13 @@
     (qt/set! (:today ids) :text (str "Today: " (chrono/format-clock
                                                 (d/today-total (cond-> (or history entries) running (conj running)) now zone))))))
 
-(defn- install-row-icons! [rows]
-  (doseq [[[kind _] widget] (ui/ids rows)]
-    (when-not (icons/icon? widget) (icons/install! widget kind))))
-
 (defn- rows-input
   "What recent-view reads, so typing in the form leaves the rows alone."
   [state]
   (select-keys state [:snapshot :busy :loaded :entry-tasks :wide-rows? :context-rows? :expanded-entries]))
 
 (defn render! [{:keys [state] :as ctx}]
-  (let [{:keys [mount rows rows-shown]} @(:parts ctx)]
+  (let [mount (part ctx :mount)]
     (ui/render! mount)
     (when-let [id (:description-icon (ui/ids mount))]
       (when-not (icons/icon? id)
@@ -356,12 +354,7 @@
           {:keys [snapshot paused]} @state]
       (doseq [[button icon] [[start-stop (if (or (:running snapshot) paused) :stop :start)]
                              [pause (if paused :start :pause)]]]
-        (when (and button (not (icons/icon? button))) (icons/install! button icon))))
-    (let [input (rows-input @state)]
-      (when (not= input @rows-shown)
-        (ui/render! rows)
-        (install-row-icons! rows)
-        (reset! rows-shown input))))
+        (when (and button (not (icons/icon? button))) (icons/install! button icon)))))
   (clock! ctx))
 
 (defn refresh-view!
@@ -370,8 +363,8 @@
   (qt/gui
    (fn []
      (when-let [ctx @current]
-       (reset! (part ctx :rows-shown) nil)
-       (render! ctx)))))
+       (render! ctx)
+       (ui/render! (part ctx :rows))))))
 
 (defn- start-clock!
   "Update the ticker from a timer owned by the replaceable content root.
@@ -503,10 +496,11 @@
         parts (:parts ctx)
         m (ui/mount! nil #(tracker-view ctx))
         ;; Inside the tracker view's scroll area: ends with the window.
-        rows (ui/mount! (:scroll (ui/ids m)) #(recent-view ctx))
+        rows (ui/mount! (:scroll (ui/ids m)) #(recent-view ctx)
+                        {:watch [[(:state ctx) rows-input]]})
         prefs (settings/mount! ctx #(qt/later! (fn [] (when (identical? ctx @current) (rebuild!)))))
         queued (atom false)]
-    (swap! parts assoc :mount m :rows rows :rows-shown (atom (rows-input @(:state ctx)))
+    (swap! parts assoc :mount m :rows rows
            :entry-menu (entry-menu/make! ctx)
            :reports (mount-reports! ctx (:target-ms prefs))
            :projects (projects/mount! ctx))
