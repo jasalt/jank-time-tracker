@@ -112,11 +112,11 @@
   if saving fails, the timer keeps running and the error shows in the status.
   :discard stops it as it is."
   [{:keys [svc state] :as ctx} choice]
-  (when (get-in @state [:snapshot :running])
+  (when-let [id (get-in @state [:snapshot :running :id])]
     (if (= :save choice)
       (let [form (:form @state)]
-        (mutate! ctx "Stopping timer…" #(do (app/update-running svc form) (app/stop svc))))
-      (mutate! ctx "Stopping timer…" #(app/stop svc)))))
+        (mutate! ctx "Stopping timer…" #(do (app/update-running svc form id) (app/stop svc id))))
+      (mutate! ctx "Stopping timer…" #(app/stop svc id)))))
 
 (defn toggle!
   "Stop the running timer, or start one from the form. When the form has
@@ -157,8 +157,8 @@
 (defn save!
   "Save the form to the running timer."
   [{:keys [svc state] :as ctx}]
-  (when (get-in @state [:snapshot :running])
-    (let [form (:form @state)] (mutate! ctx "Saving timer…" #(app/update-running svc form)))))
+  (when-let [id (get-in @state [:snapshot :running :id])]
+    (let [form (:form @state)] (mutate! ctx "Saving timer…" #(app/update-running svc form id)))))
 
 (defn project-selected!
   "Take the project at `index` of the project options, and look up its tasks."

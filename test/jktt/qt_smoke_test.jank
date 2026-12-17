@@ -670,7 +670,13 @@
           (check "a handler error keeps the mutation exclusive" true
                  (:busy @(:state @tracker/current))))
         (wait "the guarded start" (status-is "Starting timer complete."))
-        (fn [] (a/click! "start-stop"))
+        (fn [] (let [old (running state)]
+                 (swap! state update :entries dissoc (:id old))
+                 (swap! state assoc-in [:entries "replacement"] (assoc old :id "replacement")))
+          (a/click! "start-stop"))
+        (wait "stale stop refused" (status-is "Error: The running timer has changed"))
+        (fn [] (check "replacement still running" "replacement" (:id (running state)))
+          (a/click! "start-stop"))
         (wait "its stop" (status-is "Stopping timer complete."))
 
         (fn [] (qt/later! (fn [] (throw (ex-info "a handler bug" {})))))
