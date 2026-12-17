@@ -417,6 +417,10 @@
         (wait "project and client filters combine" (fn [] (= "Total   00:00:00" (a/text "reports-total"))))
         (fn [] (a/choose! "report-client" 0))
         (wait "project filter alone" (fn [] (= "Total   00:30:00" (a/text "reports-total"))))
+        (fn [] (a/choose! "report-project" 3))
+        (wait "No project is a distinct filter, not a cleared selection"
+              (fn [] (and (= [nil] (qt/current-data (qt/find (:owner @tracker/current) "report-project")))
+                          (= "Total   00:00:00" (a/text "reports-total")))))
         (fn [] (a/choose! "report-project" 0))
         (wait "filters cleared" (fn [] (= "Total   01:30:00" (a/text "reports-total"))))
         (fn [] (pick-range! :last-month))

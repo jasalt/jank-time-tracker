@@ -65,7 +65,6 @@
   (let [{:keys [zone now]} (:clock svc)
         grouping (atom [:project :description])
         expanded (atom #{})
-        options (atom {})
         filters (atom {:project :all :client :all})
         report (atom nil)
         plot (statistics/mount!)
@@ -104,13 +103,12 @@
                                   :client (vm/report-client-options (:projects snapshot))}
                          [primary secondary] @grouping]
                      (doseq [dimension [:project :client]
-                             :let [choice (get choices dimension)]
-                             :when (not= choice (get @options dimension))]
-                       (let [i (first (keep-indexed (fn [i o] (when (= (get @filters dimension) (:key o)) i)) choice))]
-                         (when (nil? i) (swap! filters assoc dimension :all))
-                         (swap! options assoc dimension choice)
-                         (qt/set-items! (get ids dimension) (mapv :label choice))
-                         (qt/set! (get ids dimension) :current-index (or i 0))))
+                             :let [choice (get choices dimension) widget (get ids dimension)]]
+                       ;; nil is a report filter (unassigned), not a cleared selection.
+                       (when (qt/set-items! widget (mapv (fn [{:keys [label key]}] {:text label :value [key]}) choice))
+                         (when-not (qt/select-value! widget [(get @filters dimension)])
+                           (swap! filters assoc dimension :all)
+                           (qt/select-value! widget [:all]))))
                      ;; Cap the single row at its preferred width. Flow alone decides
                      ;; when to wrap; each slot centers its controls on its line.
                      (qt/set! (:toolbar ids) :maximum-width
@@ -144,8 +142,8 @@
     (doseq [dimension [:project :client]]
       (qt/on! (get ids dimension) :activated
               (fn [i]
-                (when-let [option (nth (get @options dimension) i nil)]
-                  (swap! filters assoc dimension (:key option))
+                (when-let [value (qt/item-data (get ids dimension) i)]
+                  (swap! filters assoc dimension (first value))
                   (refresh!)))))
     (qt/on! copy :clicked
             (fn [] (cpp/.setText (cpp/QApplication.clipboard) (cpp/jqt.conv.to_qstring (vm/report-text @report))) nil))

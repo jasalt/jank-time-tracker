@@ -79,9 +79,9 @@
        [:QLabel {:key :loading :text (or time-error "Loading project time…") :text-format :plain-text}])
      [:QWidget {:stretch 1}]]))
 
-(defn- fields [ids clients]
+(defn- fields [ids]
   {:name (str/trim (qt/get (:name ids) :text)) :color (str/trim (qt/get (:color ids) :text))
-   :client-id (:id (nth clients (qt/get (:client ids) :current-index) nil))
+   :client-id (qt/current-data (:client ids))
    :billable (qt/get (:billable ids) :checked)
    :estimate (long (+ 0.5 (* 3600 (qt/get (:estimate ids) :value))))})
 
@@ -93,11 +93,11 @@
                   (conj {:id cid :name (or (not-empty (:client-name project)) cid)}))]
     (qt/set! (:name ids) :text (:name project))
     (qt/set! (:color ids) :text (or (:color project) ""))
-    (qt/set-items! (:client ids) (mapv :name clients))
-    (qt/set! (:client ids) :current-index (vm/index-of clients cid))
+    (qt/set-items! (:client ids) (mapv (fn [{:keys [id name]}] {:text name :value id}) clients))
+    (qt/select-value! (:client ids) cid)
     (qt/set! (:billable ids) :checked (boolean (:billable project)))
     (qt/set! (:estimate ids) :value (/ (double estimate) 3600.0))
-    (assoc details :project project :clients clients :initial (fields ids clients))))
+    (assoc details :project project :initial (fields ids))))
 
 (defn mount! [{:keys [svc state owner] :as ctx}]
   (let [ids (widgets!)
@@ -186,8 +186,8 @@
     (qt/on! (:tabs ids) :current-changed (fn [i] (when (= i 1) (show-time!))))
     (qt/on! (:save ids) :clicked
             (fn []
-              (let [{:keys [project clients initial]} @model
-                    values (fields ids clients)
+              (let [{:keys [project initial]} @model
+                    values (fields ids)
                     changes (into {} (remove (fn [[k v]] (= v (get initial k))) values))]
                 (when (seq changes)
                   (save! #(do (app/update-project svc (:id project) changes) (app/projects svc))

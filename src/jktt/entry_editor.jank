@@ -85,20 +85,19 @@
       [start end])))
 
 (defn- choices! [widget options selected]
-  (qt/set-items! widget (mapv :label options))
-  (qt/set! widget :current-index (vm/index-of options selected)))
+  (qt/set-items! widget (mapv (fn [{:keys [label id]}] {:text label :value id}) options))
+  (when-not (qt/select-value! widget selected)
+    (qt/set! widget :current-index 0)))
 
 (defn- task-selector! [dialog ids svc selection]
   (let [lookup (task/latest)
         widget (:task ids)
-        options (atom [])
         show! (fn [tasks]
                 (let [{:keys [project-id task-id]} @selection]
-                  (reset! options (vm/task-options tasks task-id))
-                  (choices! widget @options task-id)
+                  (choices! widget (vm/task-options tasks task-id) task-id)
                   (qt/set! widget :enabled (boolean (seq project-id)))))]
     (qt/on! widget :activated
-            (fn [i] (swap! selection assoc :task-id (:id (nth @options i)))))
+            (fn [i] (swap! selection assoc :task-id (qt/item-data widget i))))
     (fn [project-id]
       (qt/set! (:task-error ids) :text "")
       (if (seq project-id)
@@ -125,7 +124,6 @@
                       (map (fn [c] {:id c :label c}) (sort (remove empty? (keys groups)))))
         selection (atom {:project-id pid :task-id (or (:task-id entry) "")})
         load! (task-selector! dialog ids svc selection)
-        options (atom [])
         select! (fn [id]
                   (when (not= id (:project-id @selection))
                     (reset! selection {:project-id id :task-id ""})
@@ -134,16 +132,16 @@
                 (let [opts (vm/project-options (get groups c))]
                   ;; A named client must have a project: only unassigned
                   ;; entries can use the No project choice.
-                  (reset! options (if (seq c) (vec (rest opts)) opts))
-                  (choices! (:project ids) @options selected)))]
+                  (choices! (:project ids) (if (seq c) (vec (rest opts)) opts) selected)))]
     (choices! (:client ids) clients (client current))
     (show! (client current) pid)
     (load! pid)
     (qt/on! (:client ids) :current-index-changed
             (fn [i]
-              (show! (:id (nth clients i)) nil)
-              (select! (:id (first @options)))))
-    (qt/on! (:project ids) :activated (fn [i] (select! (:id (nth @options i)))))
+              (when-let [client-id (qt/item-data (:client ids) i)]
+                (show! client-id nil)
+                (select! (qt/current-data (:project ids))))))
+    (qt/on! (:project ids) :activated (fn [i] (select! (qt/item-data (:project ids) i))))
     selection))
 
 (defn open! [{:keys [owner svc] :as ctx} entry save!]
