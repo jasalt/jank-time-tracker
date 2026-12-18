@@ -342,9 +342,10 @@
   [state]
   (select-keys state [:snapshot :busy :loaded :entry-tasks :wide-rows? :context-rows? :expanded-entries]))
 
-(defn render! [ctx]
-  (ui/render! (part ctx :mount))
-  (clock! ctx))
+(defn render!
+  "Re-render the tracker view. Its :after-render updates the clock."
+  [ctx]
+  (ui/render! (part ctx :mount)))
 
 (defn refresh-view!
   "Re-render the tracker and recent rows in place after reloading view code."
@@ -483,12 +484,28 @@
                    :confirm-stop! #(confirm/stop-edited! win %)
                    :parts (atom {}))
         parts (:parts ctx)
-        m (ui/mount! nil #(tracker-view ctx))
+        ;; Renders on any state change. After each commit, update what the
+        ;; view leaves to imperative code. Until setup! publishes ctx as
+        ;; current, the parts clock! needs don't exist yet; after
+        ;; drop-content!, ctx is stale.
+        m (ui/mount! nil #(tracker-view ctx)
+                     {:watch [(:state ctx)]
+                      :after-render
+                      (fn [_ _]
+                        (when (identical? ctx @current)
+                          (clock! ctx)
+                          ;; Warm both chart drawing and report calculations
+                          ;; off the GUI thread so the first Reports click
+                          ;; doesn't have to JIT-compile them. Start once the
+                          ;; first snapshot is committed: the JIT compiles one
+                          ;; thing at a time, so an earlier start makes the
+                          ;; GUI wait for its own first render.
+                          (when (and (:loaded @(:state ctx)) (not (part ctx :report-warm-up)))
+                            (warm-up-reports! (:parts ctx) (:clock svc) @(:state ctx)))))})
         ;; Inside the tracker view's scroll area: ends with the window.
         rows (ui/mount! (:scroll (ui/ids m)) #(recent-view ctx)
                         {:watch [[(:state ctx) rows-input]]})
-        prefs (settings/mount! ctx #(qt/later! (fn [] (when (identical? ctx @current) (rebuild!)))))
-        queued (atom false)]
+        prefs (settings/mount! ctx #(qt/later! (fn [] (when (identical? ctx @current) (rebuild!)))))]
     (swap! parts assoc :mount m :rows rows
            :entry-menu (entry-menu/make! ctx)
            :reports (mount-reports! ctx (:target-ms prefs))
@@ -536,13 +553,6 @@
                     nil))
     (swap! parts assoc :completion (watch-suggestions! ctx))
     (reset! current ctx)
-    (swap! parts assoc :cancel-render!
-           (ui/subscribe! win (:state ctx)
-             (fn [_ _]
-               (when (compare-and-set! queued false true)
-                 (qt/later! #(when (and (identical? ctx @current) (qt/alive? win))
-                               (reset! queued false)
-                               (render! ctx)))))))
     (render! ctx)
     (qt/show! (if window win shell))
     (if (d/complete? account)
@@ -554,29 +564,16 @@
     ;; After the first render so the tray starts with the loaded state. Nil
     ;; where no tray is hosted (offscreen tests, bare sessions).
     (swap! parts assoc :tray (tray/make! ctx))
-    ;; Warm both chart drawing and report calculations off the GUI thread
-    ;; so the first Reports click doesn't have to JIT-compile them.
-    ;; Start once the first snapshot is shown: the JIT compiles one thing at a
-    ;; time, so an earlier start makes the GUI wait for its own first render.
-    (swap! parts assoc :cancel-warm-up!
-           (ui/subscribe! win [(:state ctx) :loaded]
-             (fn [_ loaded?]
-               (when loaded?
-                 (let [loaded-state @(:state ctx)]
-                   ;; Twice later: after the render job this same change queued.
-                   (qt/later! (fn []
-                                ((:cancel-warm-up! @parts))
-                                (qt/later! #(when (and (identical? ctx @current) (qt/alive? win))
-                                             (warm-up-reports! parts (:clock svc) loaded-state))))))))))
     (reset! setup-opts (dissoc opts :on-ready :size :window))
     (when on-ready (on-ready))))
 
 (defn- drop-content! [{:keys [owner parts]}]
   (reset! current nil)
   ;; Silence immediately, before the deferred deletion or an account rebuild.
-  (doseq [cancel! (keep identity [(:cancel-status! @parts) (:cancel-render! @parts)
-                                  (:cancel-warm-up! @parts) (get-in @parts [:completion :cancel!])])]
+  (doseq [cancel! (keep identity [(:cancel-status! @parts) (get-in @parts [:completion :cancel!])])]
     (cancel!))
+  ;; Also stops its state watch; the recent rows mount ends with its root.
+  (some-> (:mount @parts) ui/unmount!)
   (when-let [tray (get @parts :tray)] ((:dispose! tray)))
   ;; Qt defers deletion. Remove the old root from layout immediately.
   (qt/set! owner :visible false)
