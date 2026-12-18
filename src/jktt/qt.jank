@@ -41,7 +41,10 @@
 (defn- button [id text enabled f]
   [:QPushButton {:object-name id :text text :enabled enabled :on {:clicked f}}])
 
-(defn- mount-start-popup! [{:keys [owner state svc] :as ctx} ticker]
+(defn- mount-start-popup!
+  "Return a click handler that opens the running timer's start-time editor.
+  Each opening captures the entry so a later edit cannot overwrite a changed timer."
+  [{:keys [owner state svc] :as ctx} ticker]
   (let [{:keys [zone now]} (:clock svc)
         target (atom nil)
         {:keys [root ids]}
@@ -90,7 +93,10 @@
                  :object-name "tracker-description-icon" :flat true
                  :maximum-width 16 :maximum-height 16 :accessible-name "Task description"}])
 
-(defn tracker-view [{:keys [state] :as ctx}]
+(defn tracker-view
+  "Describe the timer form and the scroll area that hosts the separate recent
+  entries view. The ticker labels and today's total are filled in by clock!."
+  [{:keys [state] :as ctx}]
   (let [{:keys [form busy snapshot status tasks compact-selectors? paused] :as s} @state
         running (some? (:running snapshot))
         primary-label (if (or running paused) "Stop" "Start")
@@ -207,7 +213,10 @@
       [:QLabel {:object-name "status" :text status :word-wrap true :stretch 1}]
       [:QLabel {:id :today :object-name "today"}]]]))
 
-(defn- inline-field [{:keys [state owner] :as ctx} zone entry enabled field]
+(defn- inline-field
+  "Edit a description or time in a recent row. Time edits keep the original
+  local date. Editing a group description renames all its entries."
+  [{:keys [state owner] :as ctx} zone entry enabled field]
   (let [description? (= field :description)
         id (:id entry)
         name (str (if description? "title" (name field)) "-" (when (:children entry) "group-") id)
@@ -292,7 +301,10 @@
                       :accessible-name "More actions" :tool-tip "More actions"
                       :on {:clicked #((part ctx :entry-menu) (qt/find owner more) e)}}])]))
 
-(defn- recent-view [{:keys [svc state] :as ctx}]
+(defn- recent-view
+  "Group completed entries within each local day and show the children of
+  expanded groups. Keep rows-input in sync with the state this view reads."
+  [{:keys [svc state] :as ctx}]
   (let [{:keys [snapshot busy loaded]} @state
         {:keys [projects entries]} snapshot zone (get-in svc [:clock :zone])
         enabled (:entry-actions-enabled (vm/controls (some? (:running snapshot)) busy false))]
@@ -311,7 +323,12 @@
        [:QLabel {:text (if (and busy (not loaded)) "Loading…" "No recent entries.")}])
      [:QWidget {:stretch 1}]]))
 
-(defn- clock! [{:keys [svc state] :as ctx}]
+(defn- clock!
+  "Refresh time-dependent widgets after each tracker render and once a second
+  between renders. Update the ticker and today's total from local state, then
+  size the ticker to fit its labels. A paused timer keeps its last duration.
+  Also refresh the tray, reports and projects without re-rendering the tracker."
+  [{:keys [svc state] :as ctx}]
   (when-let [tray (part ctx :tray)] ((:update! tray)))
   ((:refresh! (part ctx :reports)))
   (when-let [page (part ctx :projects)] ((:refresh! page)))
@@ -366,7 +383,10 @@
     (qt/invoke! timer :start)
     timer))
 
-(defn- mount-reports! [{:keys [svc owner state] :as ctx} target-ms]
+(defn- mount-reports!
+  "Build the Reports page with its own date selection. Return the page root,
+  range popup and a refresh function that updates the report only when visible."
+  [{:keys [svc owner state] :as ctx} target-ms]
   (let [{:keys [zone now]} (:clock svc)
         selection (atom {:preset :this-week})
         today #(chrono/local-date zone (now))
@@ -469,7 +489,10 @@
 
 (declare rebuild!)
 
-(defn- setup! [svc {:keys [title on-ready size window] :as opts}]
+(defn- setup!
+  "Populate a new or existing window for the active account. Start loading
+  the tracker if configured, otherwise open Settings for account setup."
+  [svc {:keys [title on-ready size window] :as opts}]
   ;; ctx is complete before any view or handler captures it; what's created
   ;; afterwards goes in its :parts atom. See
   ;; docs/adr/2026-12-14-one-ctx-per-window.md.
@@ -567,7 +590,10 @@
     (reset! setup-opts (dissoc opts :on-ready :size :window))
     (when on-ready (on-ready))))
 
-(defn- drop-content! [{:keys [owner parts]}]
+(defn- drop-content!
+  "Tear down the current account's UI and leave the native window available
+  for reuse by rebuild!."
+  [{:keys [owner parts]}]
   (reset! current nil)
   ;; Silence immediately, before the deferred deletion or an account rebuild.
   (doseq [cancel! (keep identity [(:cancel-status! @parts) (get-in @parts [:completion :cancel!])])]
@@ -602,7 +628,12 @@
             (setup! svc (assoc @setup-opts :size size)))))))
    nil))
 
-(defn run-tracker [svc & {:as opts}]
+(defn run-tracker
+  "Run the tracker until Qt exits. :title sets the window title. :on-ready
+  runs once after the controls are available, not necessarily after data loads.
+  :on-error receives handler exceptions. Tests can set :auto-quit-ms to stop
+  the event loop and throw if the tracker does not exit in time."
+  [svc & {:as opts}]
   (let [previous @qt/on-error
         expired (atom false)]
     (reset! qt/on-error (fn [e details]
