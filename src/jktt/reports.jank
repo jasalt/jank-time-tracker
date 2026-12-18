@@ -6,7 +6,7 @@
             [jktt.chrono :as chrono]
             [jktt.statistics :as statistics]
             [jktt.view-model :as vm])
-  (:include "QApplication" "QClipboard"))
+  (:include "cljn_qt/typed.hpp" "QApplication" "QClipboard"))
 
 (def ^:private group-button-style
   "QPushButton { background: rgba(3, 169, 244, 38); border-radius: 3px; padding: 4px; }
