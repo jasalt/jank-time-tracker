@@ -74,13 +74,23 @@
         result)
       (finally (future-cancel task)))))
 
+(defn- rss-kib [pid]
+  ;; /proc on Linux, ps on macOS. Some sandboxes (e.g. nono) deny
+  ;; process-info syscalls outright; then RSS is unreadable and reuse
+  ;; falls back to aliveness only.
+  (or (try
+        (let [status (String. (fs/read-all-bytes (str "/proc/" pid "/status")))
+              rss (second (re-find #"VmRSS:\s+(\d+)" status))]
+          (when rss (parse-long rss)))
+        (catch Exception _ nil))
+      (try
+        (-> (p/sh "ps" "-o" "rss=" "-p" (str pid)) :out str/trim parse-long)
+        (catch Exception _ nil))))
+
 (defn reusable? [worker]
   (when (and worker (p/alive? worker))
-    (try
-      (let [status (String. (fs/read-all-bytes (str "/proc/" (.pid (:proc worker)) "/status")))
-            rss (second (re-find #"VmRSS:\s+(\d+)" status))]
-        (and rss (< (parse-long rss) (* 4 1024 1024))))
-      (catch java.io.IOException _ false))))
+    (let [rss (rss-kib (.pid (:proc worker)))]
+      (or (nil? rss) (< rss (* 4 1024 1024))))))
 
 (defn stop! [worker]
   (when worker
