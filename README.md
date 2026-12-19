@@ -16,16 +16,25 @@ and use the same configuration.
 ## Requirements
 
 - For the desktop targets, a sibling `../cljn-qt` checkout (or set `CLJN_QT=/path/to/cljn-qt`).
-- Either **[devenv](https://devenv.sh)** (recommended) or a manual setup.
-  - devenv: a [ClojureNative](https://github.com/clojurenative/clojurenative)
-    (formerly jank) checkout next to this one (`../clojurenative`). Run `devenv shell` (or `devenv shell -- bb build`): it
+- Either **Nix** with flakes (recommended) or a manual setup.
+  - Nix: a [ClojureNative](https://github.com/clojurenative/clojurenative)
+    (formerly jank) checkout next to this one (`../clojurenative`, branch
+    `llm-macos-fixes`). Run `nix develop` (or `nix develop -c bb build`): it
     provides jank, Qt 6, libcurl and Babashka from one pinned nixpkgs, so
-    nothing else is installed or patched. The first run builds jank.
+    nothing else is installed or patched. The first run builds jank. Works on
+    Linux and macOS (Apple Silicon, offscreen-tested).
   - Manual: jank with working AOT (`jank check-health`), libcurl and Qt 6
     Widgets development files, Babashka (`bb`, tested with 1.13.220 and 1.13.231),
-    `setsid` (util-linux) for the warm worker, and patchelf for a Nix-built jank
+    `setsid` (util-linux) for the warm worker on Linux, and patchelf for
+    a Nix-built jank
     (Fedora: `sudo dnf install libcurl-devel qt6-qtbase-devel patchelf`).
 - Live Kimai tests require a disposable fixture (e.g. via Podman) and a token file.
+- macOS (Apple Silicon): offscreen-tested via the Nix shell. The GUI is
+  functionally complete, but two Linux-tuned layout goldens differ — the fresh
+  window opens at the platform minimum width (498px instead of the requested
+  450px) and one compact-gap alignment check — so `bb smoke` reports
+  `293 passed / 2 failed` there. The warm worker also runs attached to the
+  terminal (macOS has no `setsid`).
 
 ## Build and run
 
@@ -50,7 +59,8 @@ the shared worker.
 `JANK=/path/to/jank` picks the jank, `OPT=3` the optimization level. A build
 takes about a minute per binary. `tools/jktt/env.clj` resolves the compiler and native flags for builds and tests:
 the unpatched Nix Jank can load the HTTP tests but fail to resolve Qt symbols
-when using Fedora's Qt. In `devenv` the helper only collects pkg-config flags.
+when using Fedora's Qt. In the Nix shell the helper only collects pkg-config
+flags (plus macOS framework translation).
 
 ### Kimai integration tests
 
@@ -119,7 +129,7 @@ plus the current timer.
 
 ## Interactive GUI development
 
-Run `devenv shell -- gui-dev` (or `bb gui-dev` in a manual setup) from
+Run `nix develop -c bb gui-dev` (or `bb gui-dev` in a manual setup) from
 a graphical terminal. The fixture window uses the in-memory test provider, not saved
 credentials or live services. It starts with a running timer, repeated sessions
 that form expandable groups, and time in **Last week** and **Last month** for
@@ -224,7 +234,7 @@ waypipe --compress lz4 ssh -F "$HOME/.lima/default/ssh.config" lima-default
 ```
 
 In **that guest shell**, change to the project directory and run
-`QT_QPA_PLATFORM=wayland devenv shell -- gui-dev`. Setting `QT_QPA_PLATFORM` alone
+`QT_QPA_PLATFORM=wayland nix develop -c bb gui-dev`. Setting `QT_QPA_PLATFORM` alone
 in a plain SSH shell does not forward a display. The app writes the guest nREPL
 port to `.nrepl-port`. On the **host**, run this from the same shared checkout
 and leave the tunnel open (for the `default` Lima instance):

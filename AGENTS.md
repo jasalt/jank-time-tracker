@@ -14,7 +14,7 @@ Refer general ClojureNative (a.k.a Jank) development context at [../AGENTS.md](.
 
 Prefer `clojure_eval` tool when available, fallback to `brepl`.
 
-The user runs the fixture app with `devenv shell -- gui-dev`. Its nREPL port is in
+The user runs the fixture app with `nix develop -c bb gui-dev`. Its nREPL port is in
 `.nrepl-port`, so use `brepl -e '…'` from this directory. Apply changes to the
 running app instead of asking for a restart:
 
@@ -87,7 +87,7 @@ report what you verified there and what you didn't.
     failures. Never point the smoke scenario at the visible app's nREPL.
   - After runner or echo fixture changes run `bb test/smoke_dev_test.bb` for
     isolated lifecycle and HTTP framing tests (no Qt or JIT startup). Check
-    `devenv shell -- bb test/smoke_dev_test.bb` too if the pinned Babashka
+    `nix develop -c bb test/smoke_dev_test.bb` too if the pinned Babashka
     version differs from the one on PATH.
 - Before committing, run `bb test` (headless unit tests). Neither smoke
   runner is a required pre-commit step.
