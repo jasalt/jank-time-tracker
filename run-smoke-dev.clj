@@ -176,7 +176,7 @@
   ;; setsid detaches the worker from the calling terminal; macOS has no setsid,
   ;; so the worker stays in this terminal's process group.
   (let [detach (if (str/starts-with? (System/getProperty "os.name") "Mac") [] ["setsid"])
-        proc (p/process {:dir (str root) :in (io/file "/dev/null") :out (io/file (str state "/runner.log")) :err :out}
+        proc (apply p/process {:dir (str root) :in (io/file "/dev/null") :out (io/file (str state "/runner.log")) :err :out}
                         (into detach ["bb" (str script) "--serve"]))]
     (loop [tries 200]
       (or (connect)
