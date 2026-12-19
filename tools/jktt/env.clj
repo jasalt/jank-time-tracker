@@ -12,23 +12,20 @@
   ;; pkg-config also emits -F<dir> (dropped: the JIT parses neither -F nor
   ;; -iframework) and `-framework X`; map the latter to jank's --framework
   ;; plus -l<libdir>/X.framework/X so the dylib both links and loads.
-  (let [tokens (mapcat (fn [[_ option value]]
+  (let [frameworks (map last (re-seq #"(?:^|\s)--?framework\s+(\S+)" text))
+        rest (str/replace text #"(?:^|\s)--?framework\s+\S+" " ")
+        tokens (mapcat (fn [[_ option value]]
                          (let [value (str/replace value "\\ " " ")]
                            (if (= option "-l") [(str option value)] [option value])))
-                       (re-seq #"(?:^|\s)(-[IDLl]|--?framework)((?:\\ |\S)+)" text))
-        libdir (when (and macos? (some #(str/starts-with? % "-framework") tokens))
+                       (re-seq #"(?:^|\s)(-[IDLl])((?:\\ |\S)+)" rest))
+        libdir (when (and macos? (seq frameworks))
                  (str/trim (:out (p/check (p/sh "pkg-config" "--variable=libdir" "Qt6Core")))))]
-    (loop [[tok & more] tokens, out []]
-      (cond
-        (nil? tok) out
-        (contains? #{"-framework" "--framework"} tok)
-        (let [framework (first more)]
-          (recur (rest more)
-                 (cond-> (into out ["--framework" framework])
-                   (and macos? (seq libdir))
-                   (into [(str "-l" libdir "/" framework ".framework/" framework)]))))
-        (str/starts-with? tok "-F") (recur more out)
-        :else (recur more (conj out tok))))))
+    (concat tokens
+            (mapcat (fn [framework]
+                      (cond-> ["--framework" framework]
+                        (and macos? (seq libdir))
+                        (into [(str "-l" libdir "/" framework ".framework/" framework)])))
+                    frameworks))))
 
 (defn- pkg-flags [lib]
   (flags (:out (p/check (p/sh "pkg-config" "--cflags" "--libs" lib)))))
