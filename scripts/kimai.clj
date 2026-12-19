@@ -167,7 +167,7 @@
     (when-not (and (seq dir) (<= (count args) (if cli? 3 1)))
       (throw (ex-info (str "Expected OUT_DIR" (when cli? " [PROJECT_ID ACTIVITY_ID]")) {})))
     (when (str/blank? token) (throw (ex-info "KIMAI_TOKEN_FILE must contain a token" {})))
-    (let [out (str (fs/canonicalize (fs/create-dirs dir)))
+    (let [out (str (fs/create-dirs dir))
           results (str out "/" (name suite) "-results.txt")
           transcript (when cli? (str out "/cli-transcript.txt"))
           binary (or (when cli? (System/getenv "JKTT")) (str (fs/path root "target/jktt")))
