@@ -14,7 +14,15 @@
 
 (def root (fs/parent (fs/canonicalize *file*)))
 (def state (fs/path root "target/smoke-dev"))
-(def socket-path (fs/path state "runner-bb.sock"))
+(def socket-path
+  ;; AF_UNIX paths are limited to 104 bytes on macOS and 108 on Linux; a long
+  ;; checkout path overflows that. Fall back to a short hashed name in the
+  ;; system temp dir, unique per checkout.
+  (let [in-state (fs/path state "runner-bb.sock")]
+    (if (< (count (str in-state)) 100)
+      in-state
+      (fs/path (System/getProperty "java.io.tmpdir")
+               (str "jktt-runner-" (format "%08x" (Math/abs (hash (str state)))) ".sock")))))
 (def address (UnixDomainSocketAddress/of socket-path))
 (def idle-ms (* 15 60 1000))
 (def run-ms 300000)
