@@ -34,8 +34,10 @@
           (fs/delete-tree cache))))))
 
 (defn check-display! []
-  (let [platform (or (not-empty (System/getenv "QT_QPA_PLATFORM")) "auto")]
-    (when (and (or (= platform "auto") (str/starts-with? platform "wayland"))
+  (let [platform (or (not-empty (System/getenv "QT_QPA_PLATFORM")) "auto")
+        macos? (str/starts-with? (System/getProperty "os.name") "Mac")]
+    (when (and (not macos?)
+               (or (= platform "auto") (str/starts-with? platform "wayland"))
                (not-any? #(seq (System/getenv %)) ["WAYLAND_DISPLAY" "WAYLAND_SOCKET" "DISPLAY"]))
       (throw (ex-info "No display. Run bb gui-dev in a graphical session (use waypipe ssh for Lima)." {})))))
 
