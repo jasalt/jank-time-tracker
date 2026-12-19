@@ -12,7 +12,7 @@
   build:smoke {:doc "Build the standalone GUI scenario without running it"
                :task (compiler/build! :smoke)}
   build:smoke-dev {:doc "Build the separate interactive smoke worker"
-                   :task (compiler/build! :smoke-dev)}
+                   :task (apply compiler/build! :smoke-dev *command-line-args*)}
   build:kimai {:doc "Build the Kimai GUI scenario without running it"
                :task (compiler/build! :kimai-gui)}
   gui-dev     {:doc "Start the interactive fixture with nREPL"
