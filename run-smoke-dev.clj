@@ -36,7 +36,7 @@
 
 (defn inputs []
   (let [qt (fs/path (.resolve root (or (System/getenv "CLJN_QT") "../cljn-qt")) "src")
-        files (concat (map #(fs/path root %) ["bb.edn" "tools/jktt/build.clj" "tools/jktt/env.clj" "tools/jktt/launch.clj" "run-smoke-dev.clj" "devenv.nix"])
+        files (concat (map #(fs/path root %) ["bb.edn" "tools/jktt/build.clj" "tools/jktt/env.clj" "tools/jktt/launch.clj" "run-smoke-dev.clj" "flake.nix"])
                       (mapcat #(filter fs/regular-file? (fs/glob % "**"))
                               [(fs/path root "src") (fs/path root "test") qt]))
         hot (atom {})
