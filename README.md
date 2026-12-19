@@ -11,6 +11,16 @@ and use the same configuration.
   the elapsed clock, Start/Stop and Save changes, recent entries with Continue
   and Delete, the Today total, Refresh, and a status line.
 
+
+Time tracker view
+<img width="2014" height="1596" alt="mac-tracker" src="https://github.com/user-attachments/assets/5c1e42be-763c-4afe-b819-c59e6a227e5a" />
+
+Reports view
+<img width="2014" height="1596" alt="mac-reports" src="https://github.com/user-attachments/assets/0332202a-e8f2-4434-9af6-0f3bab756722" />
+
+
+Earlier REPL development video
+
 [Screencast_20261201_225920.webm](https://github.com/user-attachments/assets/01078ec3-cb5f-43c4-a9ab-fc90985ad876)
 
 ## Requirements
