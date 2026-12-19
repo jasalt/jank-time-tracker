@@ -35,6 +35,13 @@ and use the same configuration.
   450px) and one compact-gap alignment check — so `bb smoke` reports
   `293 passed / 2 failed` there. The warm worker also runs attached to the
   terminal (macOS has no `setsid`).
+- Inside the [nono](https://nono.sh) sandbox on macOS, Babashka (any GraalVM
+  native-image binary) aborts at startup under the default seatbelt policy.
+  Run nono with a profile that sets `security.ipc_mode: "full"` (the
+  equivalent of seatbelt's `(allow ipc-posix-sem)`), e.g.
+  `nono run --profile <file-with-ipc-mode-full> -- …`; nono also denies
+  process-info syscalls there, so the warm worker recycles by aliveness
+  instead of RSS.
 
 ## Build and run
 
